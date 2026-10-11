@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Test / tooling caches
+.pytest_cache/
+.coverage
+htmlcov/
+.ipynb_checkpoints/
+
+# Editor settings (local preferences)
+.vscode/
+.idea/
+
+# Processing inputs/outputs live outside the repository
+*.CR2
+*.tif
+*.tiff
+output/
