@@ -28,7 +28,10 @@ class CameraConfig:
     """Unified configuration for a camera's physical and spectral properties."""
     camera_id: str
     obscoords: np.ndarray #Is needed for both Georeferencing or Albedo papping
-    
+
+    # Offset of the camera clock from UTC in hours (EXIF times are camera clock times)
+    utc_offset: Optional[float] = None
+
     # Part 1 (Georeferencing) parameters that can be optional
     tgtcoords: Optional[np.ndarray] = None
     roll: Optional[float] = None
