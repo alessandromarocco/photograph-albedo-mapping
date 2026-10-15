@@ -5,6 +5,30 @@ Geometry module for calculating viewing and solar angles.
 import numpy as np
 import pyproj
 
+
+def local_zenith_cosine(slope, aspect, zenith, azimuth):
+    """
+    Cosine of a zenith angle measured from the local surface normal instead of the vertical.
+
+    cos(theta_local) = cos(a) cos(theta) + sin(a) sin(theta) cos(b - phi)
+
+    Same rotation for the sun (illumination angle, report Eq. 4.6; Ren et al. 2021 Eq. 3b)
+    and for the camera (Ren et al. 2021 Eq. 3a). All angles in radians; inputs broadcast.
+
+    Args:
+        slope (array-like): Terrain slope a.
+        aspect (array-like): Terrain aspect b, clockwise from North.
+        zenith (array-like): Zenith angle theta of the direction (sun or camera).
+        azimuth (array-like): Azimuth phi of the direction, clockwise from North.
+
+    Returns:
+        numpy.ndarray: cos(theta_local), not clipped (negative when the direction is below
+                       the local horizon).
+    """
+    return (np.cos(slope) * np.cos(zenith)
+            + np.sin(slope) * np.sin(zenith) * np.cos(aspect - azimuth))
+
+
 def compute_viewing_angles(dem, cam):
     """
     Computes Viewing Azimuth Angle (VAA) and Viewing Zenith Angle (VZA) 

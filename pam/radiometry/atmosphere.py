@@ -17,6 +17,9 @@ import numpy as np
 from scipy.interpolate import interp1d
 import atmosrt
 
+# Local application imports
+from pam.geometry.angles import local_zenith_cosine
+
 
 class IrradianceModel(Protocol):
     """Interface of a clear-sky spectral irradiance model."""
@@ -123,11 +126,7 @@ def compute_illumination_cosine(slope, aspect, solar_zenith, solar_azimuth):
     Returns:
         numpy.ndarray: cos(theta_sc), clipped at 0 where the surface does not see the sun.
     """
-    theta_s = np.radians(solar_zenith)
-    phi_s = np.radians(solar_azimuth)
-
-    cos_sc = (np.cos(theta_s) * np.cos(slope)
-              + np.sin(theta_s) * np.sin(slope) * np.cos(aspect - phi_s))
+    cos_sc = local_zenith_cosine(slope, aspect, np.radians(solar_zenith), np.radians(solar_azimuth))
     return np.maximum(cos_sc, 0.0)
 
 
