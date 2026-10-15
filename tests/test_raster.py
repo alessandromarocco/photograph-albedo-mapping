@@ -7,6 +7,9 @@ DEM, ProjectedChannel, and ProjectedStack classes.
 """
 
 import os
+import warnings
+from datetime import timedelta
+
 import pytest
 import numpy as np
 
@@ -198,6 +201,50 @@ def test_projected_stack_channel_aggregation(sample_spatial_meta):
     assert stack.data.shape == (10, 10, 2)
     assert np.all(stack.data[:, :, 0] == 1.0) # Blue must sort first
     assert np.all(stack.data[:, :, 1] == 2.0) # NIR must sort second
+
+
+def _add_vis_then_nir(base, vis_time, nir_time, **stack_kwargs):
+    """Builds a stack from one VIS and one NIR channel with the given capture times."""
+    stack = ProjectedStack(base, **stack_kwargs)
+    stack.add_channels([ProjectedChannel(np.ones((10, 10)), base, wavelength=0.46,
+                                         channel_name="vis_blue", timestamp=vis_time)])
+    stack.add_channels([ProjectedChannel(np.ones((10, 10)), base, wavelength=0.81,
+                                         channel_name="nir_red", timestamp=nir_time)])
+    return stack
+
+
+def test_projected_stack_timestamps_within_tolerance(sample_spatial_meta):
+    """VIS and NIR photos taken 23 s apart are accepted silently; the stack keeps the VIS time."""
+    meta = sample_spatial_meta
+    base = Raster(np.zeros((10,10)), meta["cols"], meta["rows"], meta["xmin"], meta["ymin"], meta["dl"], meta["crs"])
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        stack = _add_vis_then_nir(base, "2023:10:11 18:19:12", "2023:10:11 18:19:35")
+
+    assert stack.timestamp == "2023:10:11 18:19:12"
+
+
+def test_projected_stack_timestamps_beyond_tolerance(sample_spatial_meta):
+    """A capture time difference beyond the tolerance raises a warning."""
+    meta = sample_spatial_meta
+    base = Raster(np.zeros((10,10)), meta["cols"], meta["rows"], meta["xmin"], meta["ymin"], meta["dl"], meta["crs"])
+
+    with pytest.warns(UserWarning, match="capture times differ"):
+        _add_vis_then_nir(base, "2023:10:11 18:19:12", "2023:10:11 18:19:35",
+                          time_tolerance=timedelta(seconds=10))
+
+    with pytest.warns(UserWarning, match="capture times differ"):
+        _add_vis_then_nir(base, "2023:10:11 18:19:12", "2023:10:11 21:19:12")
+
+
+def test_projected_stack_missing_timestamp_warns(sample_spatial_meta):
+    """A channel without capture time added to a timestamped stack raises a warning."""
+    meta = sample_spatial_meta
+    base = Raster(np.zeros((10,10)), meta["cols"], meta["rows"], meta["xmin"], meta["ymin"], meta["dl"], meta["crs"])
+
+    with pytest.warns(UserWarning, match="capture times differ"):
+        _add_vis_then_nir(base, "2023:10:11 18:19:12", None)
 
 def test_projected_stack_get_set_channel(sample_spatial_meta):
     """Test updating data matrices targets indexes precisely across bands."""

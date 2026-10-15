@@ -6,11 +6,19 @@ Raster class, the DEM (Digital Elevation Model) class, and the ProjectedStack
 used for multi-band image processing.
 """
 
+# Standard library imports
+import warnings
+from datetime import datetime
+
 # Third-party library imports
-import rasterio 
+import rasterio
 from rasterio.transform import from_origin
 import numpy as np
 import pyproj
+
+# Local application imports
+from pam.io.exif import parse_exif_datetime
+from pam.io.pairing import DEFAULT_PAIRING_TOLERANCE
 
 
 
@@ -165,18 +173,45 @@ class ProjectedChannel(Raster):
 
 
 
+def _timestamps_match(ts_a, ts_b, tolerance):
+    """
+    Checks whether two capture times differ by at most `tolerance`.
+
+    Timestamps are datetimes or EXIF strings ('YYYY:MM:DD HH:MM:SS'). Timestamps that
+    cannot be compared as times (missing, unparseable, naive vs aware) only match if equal.
+    """
+    if ts_a == ts_b:
+        return True
+    try:
+        dt_a, dt_b = (
+            ts if isinstance(ts, datetime) else parse_exif_datetime(str(ts))
+            for ts in (ts_a, ts_b)
+        )
+        return abs(dt_a - dt_b) <= tolerance
+    except (ValueError, TypeError):
+        return False
+
+
 class ProjectedStack(Raster):
     """The final multi-band container initialized from a base Raster or DEM."""
-    
-    def __init__(self, base_raster):
+
+    def __init__(self, base_raster, time_tolerance=DEFAULT_PAIRING_TOLERANCE):
+        """
+        Args:
+            base_raster (Raster): Raster (usually the DEM) giving the spatial grid.
+            time_tolerance (timedelta): Maximum capture time difference between channels
+                                        added to the stack (VIS and NIR cameras are not
+                                        triggered at the exact same time).
+        """
         # Initialize the parent Raster with the spatial properties of the base_raster
-        super().__init__(None, base_raster.cols, base_raster.rows, 
-                         base_raster.xmin, base_raster.ymin, 
+        super().__init__(None, base_raster.cols, base_raster.rows,
+                         base_raster.xmin, base_raster.ymin,
                          base_raster.dl, base_raster.crs)
         self.channels = []
         self.wavelengths = []
         self.channel_names = []
-        self.timestamp = None  
+        self.timestamp = None
+        self.time_tolerance = time_tolerance
 
     def add_channels(self, new_channels: list): # Assumes list[ProjectedChannel]
         """Merge new channels, re-sort, and update metadata."""
@@ -195,11 +230,16 @@ class ProjectedStack(Raster):
         self.wavelengths = [c.wavelength for c in self.channels]
         self.channel_names = [c.channel_name for c in self.channels]
         
-        # Update the stack timestamp from the first available channel
-        if self.timestamp is None and new_channels[0].timestamp:
-            self.timestamp = self.channels[0].timestamp
-        elif self.timestamp != new_channels[0].timestamp:
-            print(f"(Warning) The photo timestamps are not matching: {self.timestamp} and {new_channels[0].timestamp}")
+        # The stack keeps the timestamp of the first timestamped channels added
+        new_timestamp = new_channels[0].timestamp
+        if self.timestamp is None and new_timestamp:
+            self.timestamp = new_timestamp
+        elif not _timestamps_match(self.timestamp, new_timestamp, self.time_tolerance):
+            warnings.warn(
+                f"Channel capture times differ by more than {self.time_tolerance}: "
+                f"{self.timestamp} and {new_timestamp}.",
+                UserWarning,
+            )
 
     def set_channel(self, new_data, wl):
         """Updates the data array for a specific wavelength."""

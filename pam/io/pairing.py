@@ -15,6 +15,9 @@ from pathlib import Path
 # Local application imports
 from pam.io.exif import read_exif_datetime, to_utc
 
+# Maximum capture time difference between a VIS and a NIR photograph of the same pair
+DEFAULT_PAIRING_TOLERANCE = timedelta(minutes=5)
+
 
 @dataclass(frozen=True)
 class PhotoPair:
@@ -74,7 +77,7 @@ def filter_by_time_of_day(photos, start, end):
     return [(path, dt) for path, dt in photos if start <= dt.time() <= end]
 
 
-def pair_photos(vis_photos, nir_photos, tolerance=timedelta(minutes=5)):
+def pair_photos(vis_photos, nir_photos, tolerance=DEFAULT_PAIRING_TOLERANCE):
     """
     Matches VIS and NIR photographs one-to-one by closest capture time.
 
