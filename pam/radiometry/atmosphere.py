@@ -1,166 +1,174 @@
 """
-Atmospheric modeling module using SBDART.
+Incident solar irradiance module for Photograph Albedo Mapping (PAM).
+
+A radiative transfer model computes clear-sky direct and diffuse spectra on a flat,
+unshaded surface (report §4.3). The model is interchangeable: any object implementing
+the `IrradianceModel` interface can be used. The rest of the chain is model-independent:
+interpolation over the DEM elevations and topographic correction (report §4.5).
+
+Irradiance cubes have shape (rows, cols, wavelengths); wavelengths are in µm.
 """
 
-import math
+# Standard library imports
+from typing import Protocol
+
+# Third-party library imports
 import numpy as np
-import pandas as pd
 from scipy.interpolate import interp1d
 import atmosrt
-from pvlib.solarposition import get_solarposition
 
-# Local imports
-from pam.geometry.topography import compute_slope_aspect, compute_sky_view
 
-class AtmosphericEngine:
+class IrradianceModel(Protocol):
+    """Interface of a clear-sky spectral irradiance model."""
+
+    def spectrum(self, elevation, time_utc, lat, lon):
+        """
+        Computes the irradiance spectra on a flat, unshaded horizontal surface.
+
+        Args:
+            elevation (float): Surface elevation in meters.
+            time_utc (datetime): Timezone-aware acquisition time.
+            lat (float): Latitude in decimal degrees.
+            lon (float): Longitude in decimal degrees.
+
+        Returns:
+            tuple: (wavelengths, e_dir, e_dif), three 1D arrays: wavelengths (µm), direct
+                   and diffuse spectral irradiance.
+        """
+        ...
+
+
+class SBDARTModel:
     """
-    Handles SBDART atmospheric radiative transfer modeling and topographic illumination corrections.
-    
+    Clear-sky irradiance from the SBDART radiative transfer model (via AtmosRT).
+
     Attributes:
-        config (AtmosphereConfig): Configuration object containing SBDART parameters 
-                                   (e.g., pollution, pressure, limits, resolution).
+        config (AtmosphereConfig): SBDART parameters (aerosols, pressure, temperature,
+                                   humidity, atmospheric profile, spectral range).
     """
-    
+
     def __init__(self, config):
-        """
-        Initializes the engine with the provided atmospheric configuration.
-        
-        Args:
-            config (AtmosphereConfig): Object containing the atmospheric parameters.
-        """
-        self.config = config 
+        self.config = config
 
-    def apply_irradiance_topo_correction(self, e_dir, e_dif, dem, dtime, lat_center, lon_center):
-        """
-        Applies a topographic correction to the irradiance maps based on slope, aspect, 
-        sky-view factor, and solar position.
-        
-        The direct irradiance is corrected using the cosine of the illumination angle (i):
-        
-        cos(i) = cos(Z) * cos(S) + sin(Z) * sin(S) * cos(A - A_sun)
-        
-        where Z is the solar zenith, S is the terrain slope, A is the terrain aspect, 
-        and A_sun is the solar azimuth.
-        
-        The diffuse irradiance is corrected using the sky-view factor ($V_{sky}$).
-        
-        Args:
-            e_dir (numpy.ndarray): Direct spectral irradiance, shape (rows, cols, wavelengths).
-            e_dif (numpy.ndarray): Diffuse spectral irradiance, shape (rows, cols, wavelengths).
-            dem (DEM): The Digital Elevation Model object containing topographic data.
-            dtime (str or datetime): Timestamp of the acquisition, formatted as "%Y:%m:%d %H:%M:%S".
-            lat_center (float): Latitude at the center of the DEM in decimal degrees.
-            lon_center (float): Longitude at the center of the DEM in decimal degrees.
-            
-        Returns:
-            tuple: A tuple containing:
-                - e_dir (numpy.ndarray): Topographically corrected direct irradiance.
-                - e_dif (numpy.ndarray): Topographically corrected diffuse irradiance.
-        """
-        # Use our decoupled topography functions
-        slope, aspect = compute_slope_aspect(dem)
-        slope = slope[:, :, np.newaxis]
-        aspect = aspect[:, :, np.newaxis]
-
-        sky_view = compute_sky_view(dem)[:, :, np.newaxis]
-
-        times = pd.to_datetime(dtime, format="%Y:%m:%d %H:%M:%S")
-
-        # Retrieve solar position
-        solpos = get_solarposition(times, lat_center, lon_center)
-        solar_zenith = math.radians(solpos['apparent_zenith'].values[0])
-        solar_azimuth = math.radians(solpos['azimuth'].values[0])
-
-        # Compute cosine of illumination angle
-        cos_i = np.cos(solar_zenith) * np.cos(slope) + np.sin(solar_zenith) * np.sin(slope) * np.cos(aspect - solar_azimuth)
-        cos_i = np.maximum(cos_i, 0) # Ground does not 'see' the sun if negative
-
-        # Apply topographic correction
-        e_dir = e_dir * cos_i
-        e_dif = e_dif * sky_view
-
-        return e_dir, e_dif
-
-    def get_incident_irradiance(self, dem, dtime):
-        """
-        Computes spatially resolved direct and diffuse spectral irradiance maps over a DEM 
-        using the SBDART look-up table.
-        
-        Runs the SBDART model for a discrete set of elevations derived from the DEM, 
-        interpolates the resulting spectra across the entire 2D spatial grid, and 
-        finally applies topographic corrections.
-        
-        Args:
-            dem (DEM): The georeferenced Digital Elevation Model.
-            dtime (str): Timestamp of the photograph (e.g., "YYYY:MM:DD HH:MM:SS").
-            
-        Returns:
-            tuple: A tuple containing:
-                - e_dir_map (numpy.ndarray): 3D array of corrected direct irradiance
-                                             (shape: rows, cols, wavelengths).
-                - e_dif_map (numpy.ndarray): 3D array of corrected diffuse irradiance
-                                             (shape: rows, cols, wavelengths).
-                - wl_list (pandas.Index): 1D array of wavelengths corresponding to 
-                                          the spectral bands.
-        """
-        alt_LUT = dem.get_look_up_table()
-        X_center, Y_center = dem.get_center_coordinates()
-        lon_center, lat_center = dem.convert_coordinates_to_lon_lat(X_center, Y_center)
-
-        e_dir_list = []
-        e_dif_list = []
-
-        for elev in alt_LUT:
-            model = atmosrt.SBdart(
-                atmosrt.settings.pollution[self.config.pollution],
-                pressure=self.config.pressure,
-                temperature=self.config.temperature,
-                relative_humidity=self.config.relative_humidity,
-                angstroms_exponent=self.config.angstroms_exponent,
-                atmosphere=self.config.atmosphere,
-                elevation=elev,
-                time=dtime,
-                latitude=lat_center,
-                longitude=lon_center, 
-                lower_limit=self.config.lower_limit, 
-                upper_limit=self.config.upper_limit, 
-                resolution=self.config.resolution,
-            ) 
-            spec = model.spectrum()
-            e_dir_list.append(spec['direct'])
-            e_dif_list.append(spec['global'] - spec['direct'])
-
-        wl_list = spec.index
-
-        f_e_dir = interp1d(alt_LUT, e_dir_list, axis=0, kind='linear', fill_value="extrapolate")
-        f_e_dif = interp1d(alt_LUT, e_dif_list, axis=0, kind='linear', fill_value="extrapolate")
-
-        # Interpolating on the 2D DEM appends the spectral axis last: (rows, cols, wavelengths)
-        e_dir_map = f_e_dir(dem.data)
-        e_dif_map = f_e_dif(dem.data)
-
-        e_dir_map, e_dif_map = self.apply_irradiance_topo_correction(
-            e_dir_map, e_dif_map, dem, dtime, lat_center, lon_center
+    def spectrum(self, elevation, time_utc, lat, lon):
+        """Runs SBDART once; see `IrradianceModel.spectrum`."""
+        model = atmosrt.SBdart(
+            atmosrt.settings.pollution[self.config.pollution],
+            pressure=self.config.pressure,
+            temperature=self.config.temperature,
+            relative_humidity=self.config.relative_humidity,
+            angstroms_exponent=self.config.angstroms_exponent,
+            atmosphere=self.config.atmosphere,
+            elevation=elevation,
+            time=time_utc,
+            latitude=lat,
+            longitude=lon,
+            lower_limit=self.config.lower_limit,
+            upper_limit=self.config.upper_limit,
+            resolution=self.config.resolution,
         )
+        spec = model.spectrum()
 
-        return e_dir_map, e_dif_map, wl_list
+        wavelengths = spec.index.to_numpy(dtype=float)
+        e_dir = spec['direct'].to_numpy(dtype=float)
+        e_dif = (spec['global'] - spec['direct']).to_numpy(dtype=float)
+        return wavelengths, e_dir, e_dif
 
-    def get_global_irradiance(self, dem, dtime):
-        """
-        Computes the topographically corrected global spectral irradiance over a DEM:
 
-        E_global,topo = E_direct * cos(theta_sc) + E_diffuse * V_sky
+def compute_flat_irradiance(dem, time_utc, model, step_size=500):
+    """
+    Computes direct and diffuse spectral irradiance maps over a DEM, for flat terrain.
 
-        Args:
-            dem (DEM): The georeferenced Digital Elevation Model.
-            dtime (str): Timestamp of the photograph (e.g., "YYYY:MM:DD HH:MM:SS").
+    The model is run for a few elevations spanning the DEM range, and the spectra are
+    linearly interpolated at each DEM cell elevation. The location is the DEM center.
 
-        Returns:
-            tuple: A tuple containing:
-                - e_global_map (numpy.ndarray): 3D array of corrected global irradiance
-                                                (shape: rows, cols, wavelengths).
-                - wl_list (pandas.Index): 1D array of wavelengths corresponding to
-                                          the last axis of `e_global_map`.
-        """
-        e_dir_map, e_dif_map, wl_list = self.get_incident_irradiance(dem, dtime)
-        return e_dir_map + e_dif_map, wl_list
+    Args:
+        dem (DEM): The georeferenced Digital Elevation Model.
+        time_utc (datetime): Timezone-aware acquisition time.
+        model (IrradianceModel): Clear-sky irradiance model.
+        step_size (float): Maximum elevation step between model runs, in meters.
+
+    Returns:
+        tuple: (e_dir_map, e_dif_map, wavelengths), maps of shape (rows, cols, wavelengths).
+    """
+    elevations = dem.get_look_up_table(step_size=step_size)
+    x_center, y_center = dem.get_center_coordinates()
+    lon_center, lat_center = dem.convert_coordinates_to_lon_lat(x_center, y_center)
+
+    e_dir_list, e_dif_list = [], []
+    for elevation in elevations:
+        wavelengths, e_dir, e_dif = model.spectrum(elevation, time_utc, lat_center, lon_center)
+        e_dir_list.append(e_dir)
+        e_dif_list.append(e_dif)
+
+    f_e_dir = interp1d(elevations, e_dir_list, axis=0, kind='linear', fill_value="extrapolate")
+    f_e_dif = interp1d(elevations, e_dif_list, axis=0, kind='linear', fill_value="extrapolate")
+
+    # Interpolating on the 2D DEM appends the spectral axis last: (rows, cols, wavelengths)
+    return f_e_dir(dem.data), f_e_dif(dem.data), wavelengths
+
+
+def compute_illumination_cosine(slope, aspect, solar_zenith, solar_azimuth):
+    """
+    Cosine of the local illumination angle on tilted terrain (report Eq. 4.6):
+
+    cos(theta_sc) = cos(theta_n) cos(theta_s) + sin(theta_n) sin(theta_s) cos(phi_n - phi_s)
+
+    Args:
+        slope (numpy.ndarray): Terrain slope theta_n, in radians.
+        aspect (numpy.ndarray): Terrain aspect phi_n (clockwise from North), in radians.
+        solar_zenith (float): Solar zenith angle theta_s, in degrees.
+        solar_azimuth (float): Solar azimuth phi_s (clockwise from North), in degrees.
+
+    Returns:
+        numpy.ndarray: cos(theta_sc), clipped at 0 where the surface does not see the sun.
+    """
+    theta_s = np.radians(solar_zenith)
+    phi_s = np.radians(solar_azimuth)
+
+    cos_sc = (np.cos(theta_s) * np.cos(slope)
+              + np.sin(theta_s) * np.sin(slope) * np.cos(aspect - phi_s))
+    return np.maximum(cos_sc, 0.0)
+
+
+def apply_topographic_correction(e_dir, e_dif, cos_sc, sky_view):
+    """
+    Corrects flat-terrain irradiance for the local topography (report Eq. 4.7).
+
+    The direct beam is scaled by the illumination cosine and the diffuse irradiance by
+    the sky-view factor.
+
+    Args:
+        e_dir (numpy.ndarray): Direct spectral irradiance, shape (rows, cols, wavelengths).
+        e_dif (numpy.ndarray): Diffuse spectral irradiance, shape (rows, cols, wavelengths).
+        cos_sc (numpy.ndarray): Illumination cosine, shape (rows, cols).
+        sky_view (numpy.ndarray): Sky-view factor in [0, 1], shape (rows, cols).
+
+    Returns:
+        tuple: (e_dir_topo, e_dif_topo), shape (rows, cols, wavelengths).
+    """
+    return e_dir * cos_sc[:, :, np.newaxis], e_dif * sky_view[:, :, np.newaxis]
+
+
+def compute_global_irradiance(dem, time_utc, model, slope, aspect, sky_view, sun):
+    """
+    Topographically corrected global spectral irradiance (report Eq. 4.7):
+
+    E_global,topo = E_direct * cos(theta_sc) + E_diffuse * V_sky
+
+    Args:
+        dem (DEM): The georeferenced Digital Elevation Model.
+        time_utc (datetime): Timezone-aware acquisition time.
+        model (IrradianceModel): Clear-sky irradiance model.
+        slope (numpy.ndarray): Terrain slope, in radians.
+        aspect (numpy.ndarray): Terrain aspect (clockwise from North), in radians.
+        sky_view (numpy.ndarray): Sky-view factor in [0, 1].
+        sun (SunPosition): Solar position at `time_utc` (pam.geometry.solar).
+
+    Returns:
+        tuple: (e_global_map, wavelengths), map of shape (rows, cols, wavelengths).
+    """
+    e_dir, e_dif, wavelengths = compute_flat_irradiance(dem, time_utc, model)
+    cos_sc = compute_illumination_cosine(slope, aspect, sun.zenith, sun.azimuth)
+    e_dir, e_dif = apply_topographic_correction(e_dir, e_dif, cos_sc, sky_view)
+    return e_dir + e_dif, wavelengths

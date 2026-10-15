@@ -1,10 +1,9 @@
 """
-Unit tests for the irradiance chain of pam.radiometry.
+Unit tests for pam.radiometry.calibration.
 
-This test suite checks the channel integration of the spectral irradiance
-(RadiometricConverter.compute_convolved_irradiance) against the array layout
-produced by AtmosphericEngine: irradiance cubes are (rows, cols, wavelengths)
-and the global irradiance is the sum of the direct and diffuse components.
+Covers the RSR loading, the channel integration of the spectral irradiance (whose
+cubes are (rows, cols, wavelengths)), the DN to radiance conversion and the
+Lambertian albedo.
 """
 
 import pytest
@@ -12,12 +11,14 @@ import numpy as np
 from scipy.interpolate import interp1d
 
 # Local application imports
-from pam.radiometry.calibration import RadiometricConverter
-from pam.radiometry.atmosphere import AtmosphericEngine
+from pam.config.settings import BandConfig
+from pam.radiometry.calibration import (
+    load_rsr, convolve_irradiance, dn_to_radiance, lambertian_albedo
+)
 
 
 # ==============================================================================
-# FIXTURES & MOCKS
+# FIXTURES
 # ==============================================================================
 
 # SBDART-like wavelength grid (µm): 253 values
@@ -26,54 +27,68 @@ WL = np.arange(0.28, 2.8 + 1e-9, 0.01)
 # Deliberately non-square grid, with no dimension equal to len(WL)
 ROWS, COLS = 4, 7
 
-
-class MockBandConfig:
-    """A lightweight mock of the BandConfig dataclass."""
-    def __init__(self, wavelength):
-        self.wavelength = wavelength
-
-
-class MockCameraConfig:
-    """A lightweight mock of the CameraConfig dataclass, using the real VIS RSR file."""
-    def __init__(self):
-        self.rsr_file = "data/calibration/RSR_vis.csv"
-        self.bands = {
-            "vis_red": MockBandConfig(0.60),
-            "vis_green": MockBandConfig(0.53),
-            "vis_blue": MockBandConfig(0.46),
-        }
+VIS_BANDS = ["vis_red", "vis_green", "vis_blue"]
 
 
 @pytest.fixture
-def converter():
-    """Provides a RadiometricConverter loaded with the real VIS RSR curves."""
-    conv = RadiometricConverter()
-    conv.add_camera_calibration(MockCameraConfig())
-    return conv
+def rsr():
+    """Real VIS RSR curves of the repository."""
+    return load_rsr("data/calibration/RSR_vis.csv", VIS_BANDS)
+
+
+@pytest.fixture
+def band():
+    """A channel calibration: L = 0.01 * DN - 100, valid for 20000 < DN < 60000."""
+    return BandConfig(wavelength=0.46, min_val=20000, max_val=60000,
+                      gain=0.01, offset=100.0, transmitivity=0.9)
+
+
+# ==============================================================================
+# TESTS: RSR
+# ==============================================================================
+
+def test_load_rsr_normalized_curves(rsr):
+    """Each RSR is normalized by its area and vanishes outside the measured range."""
+    assert set(rsr) == set(VIS_BANDS)
+
+    wl = np.linspace(0.3, 1.0, 2001)
+    for rsr_func in rsr.values():
+        assert np.trapezoid(rsr_func(wl), wl) == pytest.approx(1.0, rel=1e-2)
+        assert rsr_func(2.0) == 0.0
+
+
+def test_load_rsr_full_band_name_column(tmp_path):
+    """A CSV column named after the full band name is used as is."""
+    csv = tmp_path / "rsr.csv"
+    csv.write_text("wavelength,vis_blue\n0.4,1\n0.5,1\n")
+
+    rsr = load_rsr(csv, ["vis_blue"])
+
+    assert rsr["vis_blue"](0.45) == pytest.approx(10.0)  # 1 / area (0.1)
 
 
 # ==============================================================================
 # TESTS: CHANNEL INTEGRATION
 # ==============================================================================
 
-def test_constant_irradiance_is_preserved(converter):
+def test_constant_irradiance_is_preserved(rsr):
     """A spectrally flat irradiance E must give E_c = E for every channel."""
     e_global = np.full((ROWS, COLS, WL.size), 1.0)
 
-    e_bands = converter.compute_convolved_irradiance(e_global, WL)
+    e_bands = convolve_irradiance(e_global, WL, rsr)
 
-    assert set(e_bands.keys()) == {"vis_red", "vis_green", "vis_blue"}
+    assert set(e_bands) == set(VIS_BANDS)
     for tag, e_band in e_bands.items():
         assert e_band.shape == (ROWS, COLS), f"Wrong output shape for {tag}"
         np.testing.assert_allclose(e_band, 1.0, rtol=1e-12)
 
 
-def test_spatial_pattern_is_preserved(converter):
+def test_spatial_pattern_is_preserved(rsr):
     """Integration must run along the wavelength axis only, keeping each pixel's value."""
     spatial_field = np.arange(ROWS * COLS, dtype=float).reshape(ROWS, COLS) + 1.0
     e_global = spatial_field[:, :, np.newaxis] * np.ones(WL.size)
 
-    e_bands = converter.compute_convolved_irradiance(e_global, WL)
+    e_bands = convolve_irradiance(e_global, WL, rsr)
 
     for e_band in e_bands.values():
         np.testing.assert_allclose(e_band, spatial_field, rtol=1e-12)
@@ -81,46 +96,51 @@ def test_spatial_pattern_is_preserved(converter):
 
 def test_rsr_weighting_with_box_response():
     """With a box RSR centred on 0.55 µm and E(λ) = λ, E_c is the mean wavelength 0.55."""
-    conv = RadiometricConverter()
     # Box edges between grid nodes so that floating-point grid values (e.g. 0.6000000001)
     # fall unambiguously inside or outside; the response stays symmetric around 0.55
-    conv.rsr_interp_funcs["box"] = interp1d(
-        [0.495, 0.605], [1.0, 1.0], bounds_error=False, fill_value=0.0
-    )
+    rsr = {"box": interp1d([0.495, 0.605], [1.0, 1.0], bounds_error=False, fill_value=0.0)}
     e_global = np.ones((ROWS, COLS, 1)) * WL
 
-    e_bands = conv.compute_convolved_irradiance(e_global, WL)
+    e_bands = convolve_irradiance(e_global, WL, rsr)
 
     np.testing.assert_allclose(e_bands["box"], 0.55, rtol=1e-3)
 
 
-def test_square_grid_matching_wavelength_count(converter):
+def test_square_grid_matching_wavelength_count(rsr):
     """A grid with len(WL) rows must not be integrated along the spatial axis."""
     spatial_field = np.linspace(1.0, 2.0, WL.size)[:, np.newaxis] * np.ones(COLS)
     e_global = spatial_field[:, :, np.newaxis] * np.ones(WL.size)
 
-    e_bands = converter.compute_convolved_irradiance(e_global, WL)
+    e_bands = convolve_irradiance(e_global, WL, rsr)
 
     for e_band in e_bands.values():
         np.testing.assert_allclose(e_band, spatial_field, rtol=1e-12)
 
 
 # ==============================================================================
-# TESTS: GLOBAL IRRADIANCE
+# TESTS: RADIANCE & LAMBERTIAN ALBEDO
 # ==============================================================================
 
-def test_global_irradiance_sums_direct_and_diffuse(monkeypatch):
-    """get_global_irradiance must return E_direct + E_diffuse with the same wavelengths."""
-    e_dir = np.full((ROWS, COLS, WL.size), 3.0)
-    e_dif = np.full((ROWS, COLS, WL.size), 0.5)
+def test_dn_to_radiance_linear_with_transmittance(band):
+    """L = (gain * DN - offset) * transmittance inside the valid DN range."""
+    radiance = dn_to_radiance(np.array([30000, 50000]), band)
 
-    engine = AtmosphericEngine(config=None)
-    monkeypatch.setattr(
-        engine, "get_incident_irradiance", lambda dem, dtime: (e_dir, e_dif, WL)
-    )
+    np.testing.assert_allclose(radiance, [(300 - 100) * 0.9, (500 - 100) * 0.9])
 
-    e_global, wl = engine.get_global_irradiance(dem=None, dtime=None)
 
-    assert e_global.shape == (ROWS, COLS, WL.size)
-    np.testing.assert_allclose(e_global, 3.5)
-    np.testing.assert_array_equal(wl, WL)
+def test_dn_to_radiance_masks_invalid_range(band):
+    """DN at or beyond the calibration bounds are set to NaN; the input is not modified."""
+    dn = np.array([[20000, 30000], [60000, 65535]], dtype=np.uint16)
+
+    radiance = dn_to_radiance(dn, band)
+
+    assert np.isnan(radiance[0, 0]) and np.isnan(radiance[1, 0]) and np.isnan(radiance[1, 1])
+    assert not np.isnan(radiance[0, 1])
+    assert dn[0, 0] == 20000
+
+
+def test_lambertian_albedo():
+    """alpha = pi * L / E; a Lambertian reflector of albedo 0.5 under E = 1000 has L = 500/pi."""
+    albedo = lambertian_albedo(np.array([500.0 / np.pi]), np.array([1000.0]))
+
+    np.testing.assert_allclose(albedo, 0.5)
