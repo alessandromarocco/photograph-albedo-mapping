@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pam"
+version = "0.2.0"
+description = "Photograph Albedo Mapping: spectral and broadband glacier albedo from terrestrial photographs"
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [{ name = "Alessandro Marocco" }]
+# GDAL (`osgeo`) and AtmosRT (`atmosrt`, SBDART wrapper) are also required but are not
+# reliably pip-installable: install them in the conda environment beforehand.
+dependencies = [
+    "numpy",
+    "scipy",
+    "pandas",
+    "pyyaml",
+    "rasterio",
+    "pyproj",
+    "geopandas",
+    "rvt_py",
+    "pvlib",
+    "rawpy",
+    "exifread",
+    "tifffile",
+    "matplotlib",
+    "cmcrameri",
+]
+
+[project.optional-dependencies]
+inversion = ["biosnicar"]
+dev = ["pytest"]
+
+[project.urls]
+Repository = "https://github.com/alessandromarocco/IGE-PhotographAlbedoMapping"
+
+[tool.setuptools.packages.find]
+include = ["pam*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

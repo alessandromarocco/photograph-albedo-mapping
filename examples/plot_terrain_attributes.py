@@ -1,22 +1,55 @@
-import sys
+"""
+Terrain attributes from the DEM
+===============================
+
+Computes the slope, aspect and sky-view factor of the DEM. These attributes drive the
+topographic correction of the incident irradiance (direct beam on a tilted surface and
+obstruction of the diffuse sky radiation).
+
+Requires the site DEM in the workspace folder: ``input/dem.tif``.
+"""
+
+# %%
+# Data location
+# -------------
+# Site data come from a ``pam_workspace`` folder next to the repository, or from the
+# ``PAM_WORKSPACE`` environment variable.
 import os
+from pathlib import Path
 
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+import pam
 
+REPO_DIR = Path(pam.__file__).resolve().parents[1]
+WORKSPACE_DIR = Path(os.environ.get("PAM_WORKSPACE", REPO_DIR.parent / "pam_workspace"))
+
+DEM_FILE = WORKSPACE_DIR / "input" / "dem.tif"
+
+# %%
+# DEM
+# ---
 from pam.core.raster import DEM
+from pam.visualization.terrain import plot_dem
 
-from pam.geometry.topography import compute_slope_aspect
-from pam.visualization.terrain import plot_dem, plot_slope_aspect
-
-# Do the math
-path = "/path/to/data" # path to external data
-dem_path = path + "/input/dem.tif"
-
-dem_path = "/path/to/data"
-
-dem = DEM.load_tiff(dem_path)
-slope, aspect = compute_slope_aspect(dem)
-
-# Visualize the results
+dem = DEM.load_tiff(str(DEM_FILE))
 plot_dem(dem, contour=True)
-plot_slope_aspect(slope, aspect)
+
+# %%
+# Slope and aspect
+# ----------------
+# Both are returned in radians; the aspect is a geographic azimuth (clockwise from North).
+from pam.geometry.topography import compute_slope_aspect
+from pam.visualization.terrain import plot_slope_aspect
+
+slope, aspect = compute_slope_aspect(dem)
+plot_slope_aspect(slope, aspect, dem=dem, in_degrees=True)
+
+# %%
+# Sky-view factor
+# ---------------
+# Fraction of the sky hemisphere visible from each cell (1 on a flat open surface). It
+# scales the diffuse irradiance.
+from pam.geometry.topography import compute_sky_view
+from pam.visualization.terrain import plot_sky_view
+
+sky_view = compute_sky_view(dem)
+plot_sky_view(sky_view, dem=dem)
