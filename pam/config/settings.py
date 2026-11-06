@@ -99,6 +99,25 @@ class AtmosphereConfig:
         """
         new_instance = replace(self, **kwargs)
         self.__dict__.update(new_instance.__dict__)
+
+
+@dataclass
+class InversionConfig:
+    """Configuration of the spectral inversion: LUT parameter grid and bands used."""
+    grid: Dict[str, list]          # Parameter name -> [min, max, number of values]
+    fixed_params: Dict[str, float] = field(default_factory=dict)
+    inversion_bands: list = field(default_factory=list)
+
+    @classmethod
+    def from_yaml(cls, path):
+        with open(path, 'r') as stream:
+            data = yaml.safe_load(stream)
+        return cls(**data)
+
+    def update(self, **kwargs):
+        """Updates specific attributes of the configuration in-place."""
+        new_instance = replace(self, **kwargs)
+        self.__dict__.update(new_instance.__dict__)
     
 
 
