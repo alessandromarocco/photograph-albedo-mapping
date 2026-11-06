@@ -11,7 +11,7 @@ from scipy.interpolate import interp1d
 
 # Local application imports
 from pam.config.settings import InversionConfig
-from pam.inversion.bands import band_albedo, resample_irradiance
+from pam.inversion.bands import band_albedo, effective_wavelengths, resample_irradiance
 from pam.inversion.forward import BIOSNICAR_WAVELENGTHS, BioSNICAREmulator
 from pam.inversion.lut import (
     SpectralLUT, build_lut, load_legacy_lut, load_lut, parameter_grid, save_lut, select_rows
@@ -86,7 +86,7 @@ def test_emulator_warns_outside_training_bounds(model):
 def test_band_albedo_of_flat_spectrum():
     """A spectrally flat albedo is unchanged by the integration, whatever the RSR."""
     spectra = np.full((3, 480), 0.4)
-    rsr = {'vis': box_rsr(0.405, 0.495), 'nir': box_rsr(0.695, 0.905)}
+    rsr = {'vis': box_rsr(0.40, 0.50), 'nir': box_rsr(0.69, 0.91)}
 
     albedo = band_albedo(spectra, BIOSNICAR_WAVELENGTHS, rsr)
 
@@ -97,7 +97,7 @@ def test_band_albedo_of_flat_spectrum():
 def test_band_albedo_is_rsr_average_not_point_value(model):
     """For a linear spectrum and a box RSR, the band albedo is the value at the box centre."""
     spectra = model.spectra({'a': 0.9, 'b': 0.5, 'solzen': 30.0})
-    rsr = {'nir': box_rsr(0.695, 0.905)}  # nodes 0.705 ... 0.895, centre 0.80
+    rsr = {'nir': box_rsr(0.69, 0.91)}  # nodes 0.695 ... 0.905, centre 0.80
 
     albedo = band_albedo(spectra, BIOSNICAR_WAVELENGTHS, rsr)
 
@@ -108,7 +108,7 @@ def test_band_albedo_weighted_by_irradiance():
     """Irradiance weighting: with all the light at the band start, the albedo there wins."""
     wl = BIOSNICAR_WAVELENGTHS
     spectrum = 0.9 - 0.5 * wl
-    rsr = {'nir': box_rsr(0.695, 0.905)}
+    rsr = {'nir': box_rsr(0.69, 0.91)}
     irradiance = np.where(np.isclose(wl, 0.705), 1.0, 0.0)
 
     albedo = band_albedo(spectrum, wl, rsr, irradiance)
@@ -146,7 +146,7 @@ def test_parameter_grid_order_and_size():
 def test_build_lut_in_chunks(model):
     """Chunked construction gives the integrated albedo of every row."""
     grid = parameter_grid({'a': (0.5, 0.9, 5), 'b': (0.0, 0.4, 3), 'solzen': (30, 30, 1)})
-    rsr = {'nir': box_rsr(0.695, 0.905)}
+    rsr = {'nir': box_rsr(0.69, 0.91)}
 
     lut = build_lut(model, grid, rsr, chunk_size=4)
 
@@ -159,7 +159,7 @@ def test_build_lut_in_chunks(model):
 
 def test_save_and_load_lut_roundtrip(model, tmp_path):
     grid = parameter_grid({'a': (0.5, 0.9, 3), 'b': (0.0, 0.4, 2), 'solzen': (30, 30, 1)})
-    lut = build_lut(model, grid, {'vis': box_rsr(0.405, 0.495)}, metadata={'site': 'test'})
+    lut = build_lut(model, grid, {'vis': box_rsr(0.40, 0.50)}, metadata={'site': 'test'})
     filename = tmp_path / "lut.npz"
 
     save_lut(lut, filename)
@@ -214,7 +214,7 @@ def test_select_rows_closest_value():
 def two_band_lut():
     """Grid of linear spectra seen through two box channels (centres 0.45 and 0.80 µm)."""
     model = BioSNICAREmulator(FakeEmulator(), fixed_params={'direct': 1})
-    rsr = {'vis': box_rsr(0.405, 0.495), 'nir': box_rsr(0.695, 0.905)}
+    rsr = {'vis': box_rsr(0.40, 0.50), 'nir': box_rsr(0.69, 0.91)}
     grid = parameter_grid({'a': (0.5, 0.9, 5), 'b': (0.1, 0.5, 5), 'solzen': (30, 30, 1)})
     return build_lut(model, grid, rsr)
 
@@ -285,8 +285,83 @@ def test_build_image_lut_at_exact_sun_zenith(tmp_path):
     model = BioSNICAREmulator(FakeEmulator(), fixed_params={'direct': 1})
     config = InversionConfig(grid={'a': [0.5, 0.9, 3], 'b': [0.1, 0.3, 2]})
 
-    lut = build_image_lut(model, config, {'vis': box_rsr(0.405, 0.495)}, sun_zenith=37.4)
+    lut = build_image_lut(model, config, {'vis': box_rsr(0.40, 0.50)}, sun_zenith=37.4)
 
     assert lut.size == 6
     np.testing.assert_allclose(lut.params['solzen'], 37.4)
     assert lut.metadata['solzen'] == 37.4
+
+
+# ==============================================================================
+# TESTS: BROADBAND ALBEDO
+# ==============================================================================
+
+from pam.inversion.broadband import broadband_albedo, lut_row_spectra
+from pam.inversion.retrieval import InversionResult
+
+
+def _result(lut_index):
+    lut_index = np.asarray(lut_index)
+    return InversionResult(params={}, rmse=np.zeros(lut_index.shape), lut_index=lut_index,
+                           bands=('vis',))
+
+
+def test_lut_row_spectra_ignores_non_model_columns(model):
+    """A stored column such as the former 'bba' is not passed to the forward model."""
+    lut = SpectralLUT(params={'a': np.array([0.5, 0.8]), 'b': np.array([0.1, 0.2]),
+                              'solzen': np.array([30.0, 30.0]), 'bba': np.array([0.3, 0.4])},
+                      band_albedo={})
+
+    spectra = lut_row_spectra(model, lut, [1])
+
+    np.testing.assert_allclose(spectra[0], 0.8 - 0.2 * BIOSNICAR_WAVELENGTHS)
+
+
+def test_broadband_albedo_single_spectrum(model, two_band_lut):
+    """Option (b): with a flat irradiance over 0.4-0.6 µm, BBA = albedo at 0.5 µm."""
+    wavelengths = np.arange(0.40, 0.601, 0.01)
+    rows = np.array([[3, -1], [17, 3]])
+
+    bba = broadband_albedo(model, two_band_lut, _result(rows), wavelengths, np.ones(wavelengths.size))
+
+    a, b = two_band_lut.params['a'], two_band_lut.params['b']
+    np.testing.assert_allclose(bba[0, 0], a[3] - b[3] * 0.5)
+    np.testing.assert_allclose(bba[1, 0], a[17] - b[17] * 0.5)
+    assert np.isnan(bba[0, 1])
+
+
+def test_broadband_albedo_per_pixel_irradiance(model, two_band_lut):
+    """Option (a): each pixel uses its own irradiance spectrum."""
+    wavelengths = np.array([0.4, 0.6])
+    rows = np.array([3, 3])
+    irradiance = np.array([[1.0, 0.0], [0.0, 1.0]])  # all light at 0.4 µm, then at 0.6 µm
+
+    bba = broadband_albedo(model, two_band_lut, _result(rows), wavelengths, irradiance)
+
+    a, b = two_band_lut.params['a'][3], two_band_lut.params['b'][3]
+    np.testing.assert_allclose(bba, [a - b * 0.4, a - b * 0.6])
+
+
+def test_broadband_albedo_rejects_mismatched_irradiance_map(model, two_band_lut):
+    with pytest.raises(ValueError, match="does not match"):
+        broadband_albedo(model, two_band_lut, _result([3, 3]), [0.4, 0.6], np.ones((3, 2)))
+
+
+def test_effective_wavelengths_of_box_band():
+    """A box channel has its effective wavelength at the box centre and the box as extent."""
+    # Box edges between grid nodes: the box covers nodes 0.695 ... 0.905
+    positions = effective_wavelengths(BIOSNICAR_WAVELENGTHS, {'nir': box_rsr(0.69, 0.91)})
+
+    centre, start, end = positions['nir']
+    assert centre == pytest.approx(0.80)
+    assert (start, end) == pytest.approx((0.695, 0.905))
+
+
+def test_effective_wavelength_shifted_by_irradiance():
+    """More light at the start of the channel moves its effective wavelength there."""
+    wl = BIOSNICAR_WAVELENGTHS
+    irradiance = np.where(wl < 0.80, 2.0, 1.0)
+
+    centre = effective_wavelengths(wl, {'nir': box_rsr(0.69, 0.91)}, irradiance)['nir'][0]
+
+    assert centre < 0.80

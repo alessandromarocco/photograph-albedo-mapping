@@ -30,6 +30,36 @@ def resample_irradiance(irradiance_wavelengths, irradiance, wavelengths):
     return np.interp(wavelengths, irradiance_wavelengths, irradiance, left=0.0, right=0.0)
 
 
+def effective_wavelengths(wavelengths, rsr, irradiance=None, level=0.5):
+    """
+    Effective wavelength and spectral extent of camera channels.
+
+    A channel albedo is an average over the channel, not a value at one wavelength. The
+    effective wavelength is the centroid of the weight E * S_c; the extent is where the
+    weight exceeds `level` times its maximum. Broad channels (e.g. nir_blue, ~0.64-0.95 µm)
+    have an effective wavelength far from their nominal peak.
+
+    Args:
+        wavelengths (array-like): Wavelength grid (µm).
+        rsr (dict): Band name -> RSR interpolation function.
+        irradiance (array-like, optional): Spectral irradiance on `wavelengths` (None: flat).
+        level (float): Fraction of the maximum weight defining the extent.
+
+    Returns:
+        dict: Band name -> (effective wavelength, extent start, extent end), in µm.
+    """
+    wl = np.asarray(wavelengths, dtype=float)
+    weight_e = np.ones_like(wl) if irradiance is None else np.asarray(irradiance, dtype=float)
+
+    bands = {}
+    for band_name, rsr_func in rsr.items():
+        weight = weight_e * rsr_func(wl)
+        inside = wl[weight >= level * weight.max()]
+        bands[band_name] = (float(np.sum(weight * wl) / weight.sum()),
+                            float(inside.min()), float(inside.max()))
+    return bands
+
+
 def band_albedo(spectra, wavelengths, rsr, irradiance=None):
     """
     Integrates spectral albedos over camera channels.
