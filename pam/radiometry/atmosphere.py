@@ -10,6 +10,8 @@ Irradiance cubes have shape (rows, cols, wavelengths); wavelengths are in µm.
 """
 
 # Standard library imports
+import contextlib
+import io
 from typing import Protocol
 
 # Third-party library imports
@@ -70,7 +72,9 @@ class SBDARTModel:
             upper_limit=self.config.upper_limit,
             resolution=self.config.resolution,
         )
-        spec = model.spectrum()
+        # AtmosRT prints its whole configuration at each run: silence it
+        with contextlib.redirect_stdout(io.StringIO()):
+            spec = model.spectrum()
 
         wavelengths = spec.index.to_numpy(dtype=float)
         e_dir = spec['direct'].to_numpy(dtype=float)

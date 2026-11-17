@@ -35,10 +35,9 @@ bands = {**config_vis.bands, **config_nir.bands}
 # area before integrating the incident irradiance over the channel.
 from pam.visualization.radiometry import plot_calibration_lines, plot_rsr
 
-# RSR file paths in the configurations are relative to the repository root
 rsr = {}
 for config in (config_vis, config_nir):
-    rsr.update(load_rsr(REPO_DIR / config.rsr_file, config.bands))
+    rsr.update(load_rsr(config.rsr_file, config.bands))
 
 plot_rsr(rsr)
 

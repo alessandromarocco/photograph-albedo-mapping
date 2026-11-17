@@ -2,9 +2,16 @@
 Configuration structures for PAM.
 """
 from dataclasses import dataclass, replace, field
+from pathlib import Path
 from typing import Optional, Dict
 import yaml
 import numpy as np
+
+
+def _resolve(path, base_dir):
+    """Resolves a path relative to a base directory (absolute paths and ~ are kept)."""
+    path = Path(path).expanduser()
+    return path if path.is_absolute() else (Path(base_dir) / path).resolve()
 
 @dataclass
 class BandConfig:
@@ -59,7 +66,11 @@ class CameraConfig:
         for band_name, band_data in data.get('bands', {}).items():
             parsed_bands[band_name] = BandConfig(**band_data)
         data['bands'] = parsed_bands
-        
+
+        # The RSR file path is relative to the configuration file
+        if data.get('rsr_file'):
+            data['rsr_file'] = str(_resolve(data['rsr_file'], Path(path).parent))
+
         return cls(**data)
 
     def update(self, **kwargs):
@@ -118,7 +129,42 @@ class InversionConfig:
         """Updates specific attributes of the configuration in-place."""
         new_instance = replace(self, **kwargs)
         self.__dict__.update(new_instance.__dict__)
-    
+
+
+@dataclass
+class ProcessingConfig:
+    """
+    Configuration of a processing run (one site and campaign): input files and options.
+
+    Paths are relative to the configuration file. Site data (DEM) usually live outside the
+    repository; instrument and model configurations can point to the repository's data/.
+    """
+    dem: Path                        # DEM GeoTIFF
+    cameras: Dict[str, Path]         # Camera name ('vis', 'nir') -> CameraConfig YAML
+    atmosphere: Path                 # AtmosphereConfig YAML (SBDART)
+    anisotropy_coefficients: Path    # Ren et al. (2021) coefficient CSV
+    inversion: Path                  # InversionConfig YAML
+    emulator: Path                   # BioSNICAR emulator .npz
+    irradiance_mode: str = "pixel"   # BBA irradiance: 'pixel' (topographic) or 'flat'
+    surface: str = "ice"             # Surface class of all pixels: 'ice' or 'snow'
+
+    @classmethod
+    def from_yaml(cls, path):
+        with open(path, 'r') as stream:
+            data = yaml.safe_load(stream)
+
+        base_dir = Path(path).parent
+        for key in ('dem', 'atmosphere', 'anisotropy_coefficients', 'inversion', 'emulator'):
+            data[key] = _resolve(data[key], base_dir)
+        data['cameras'] = {name: _resolve(p, base_dir) for name, p in data['cameras'].items()}
+
+        config = cls(**data)
+        if config.irradiance_mode not in ('pixel', 'flat'):
+            raise ValueError(f"irradiance_mode must be 'pixel' or 'flat', not '{config.irradiance_mode}'.")
+        if config.surface not in ('ice', 'snow'):
+            raise ValueError(f"surface must be 'ice' or 'snow', not '{config.surface}'.")
+        return config
+
 
 
 # @dataclass

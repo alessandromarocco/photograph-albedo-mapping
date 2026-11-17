@@ -40,7 +40,7 @@ print("Free parameters:", model.parameter_names)
 rsr = {}
 for camera in ("vis", "nir"):
     camera_config = CameraConfig.from_yaml(REPO_DIR / "data" / f"camsettings_{camera}.yaml")
-    rsr.update(load_rsr(REPO_DIR / camera_config.rsr_file, camera_config.bands))
+    rsr.update(load_rsr(camera_config.rsr_file, camera_config.bands))
 
 # %%
 # Incident irradiance at the image time
