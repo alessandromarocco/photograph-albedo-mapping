@@ -62,8 +62,9 @@ def plot_calibration_lines(bands):
     """
     fig, ax = plt.subplots(figsize=(12, 7))
     
-    # Generate the full theoretical 16-bit depth range
-    x_full = np.linspace(0, 65535, 1000)
+    # DN axis up to the largest valid DN (sensor units of the RAW development)
+    x_max = 1.1 * max(c.max_val for c in bands.values())
+    x_full = np.linspace(0, x_max, 1000)
     
     for band_name, config in bands.items():
         color = _get_band_color(band_name)
@@ -83,7 +84,7 @@ def plot_calibration_lines(bands):
     ax.set_title("Radiometric Calibration: Digital Number to Radiance", fontsize=14, fontweight='bold')
     ax.set_xlabel("Digital Number (DN)", fontsize=12)
     ax.set_ylabel(r"Radiance ($W \cdot m^{-2} \cdot sr^{-1} \cdot \mu m^{-1}$)", fontsize=12)
-    ax.set_xlim(0, 65535)
+    ax.set_xlim(0, x_max)
     
     # Set y-limit slightly below 0 for aesthetics based on the lowest valid radiance
     bottom_y = min([(c.gain * c.min_val) - c.offset for c in bands.values()])

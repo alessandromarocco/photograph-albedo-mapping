@@ -13,7 +13,7 @@ import tifffile
 from unittest.mock import patch, MagicMock
 
 # Local application imports
-from pam.core.photo import Photo
+from pam.core.photo import Photo, apply_raw_flip, demosaic_bilinear
 
 
 # ==============================================================================
@@ -135,50 +135,90 @@ def test_from_tiff_list(tmp_path):
 # RAW INGESTION TESTS (Mocked)
 # ==============================================================================
 
+def bayer_mosaic(rgb):
+    """Samples an (H, W, 3) image on an RGGB Bayer pattern: (mosaic, colors)."""
+    h, w, _ = rgb.shape
+    colors = np.ones((h, w), dtype=np.uint8)            # green
+    colors[0::2, 0::2] = 0                               # red
+    colors[1::2, 1::2] = 2                               # blue
+    colors[1::2, 0::2] = 3                               # second green
+    channel = np.where(colors == 3, 1, colors)
+    mosaic = np.take_along_axis(rgb, channel[:, :, None], axis=2)[:, :, 0]
+    return mosaic.astype(float), colors
+
+
+def fake_raw(mosaic, colors, black=(10, 10, 10, 10), white=1000, flip=0):
+    """A rawpy RawPy stand-in exposing the attributes used by read_bayer_raw."""
+    raw = MagicMock()
+    raw.raw_image_visible = mosaic + np.asarray(black)[colors]
+    raw.raw_colors_visible = colors
+    raw.black_level_per_channel = list(black)
+    raw.white_level = white
+    raw.sizes.flip = flip
+    raw.color_desc = b"RGBG"
+    return raw
+
+
+def test_demosaic_keeps_constant_colours_and_does_not_mix():
+    rgb = np.zeros((8, 10, 3)); rgb[..., 0], rgb[..., 1], rgb[..., 2] = 100, 200, 300
+    out = demosaic_bilinear(*bayer_mosaic(rgb))
+    np.testing.assert_allclose(out, rgb)
+
+
+def test_demosaic_is_exact_on_linear_gradients():
+    """Bilinear interpolation reproduces a linear field away from the borders."""
+    y, x = np.mgrid[0:12, 0:12].astype(float)
+    rgb = np.stack([10 * x + y, 5 * y + 3, 2 * x + 7 * y], axis=-1)
+    out = demosaic_bilinear(*bayer_mosaic(rgb))
+    np.testing.assert_allclose(out[2:-2, 2:-2], rgb[2:-2, 2:-2], rtol=1e-6)
+
+
+def test_demosaic_flags_saturated_photosites():
+    rgb = np.full((8, 8, 3), 100.0)
+    mosaic, colors = bayer_mosaic(rgb)
+    saturated = np.zeros_like(colors, dtype=bool)
+    saturated[4, 4] = True                       # a red photosite
+    out = demosaic_bilinear(mosaic, colors, saturated)
+    assert np.isnan(out[4, 4, 0]) and np.isnan(out[4, 5, 0]) and np.isnan(out[5, 5, 0])
+    assert np.isfinite(out[4, 4, 1]) and np.isfinite(out[0, 0, 0])
+    assert np.isnan(out[..., 0]).sum() == 9      # the photosite and its 8 neighbours
+
+
+def test_apply_raw_flip():
+    a = np.arange(6).reshape(2, 3)
+    assert apply_raw_flip(a, 0).shape == (2, 3)
+    np.testing.assert_array_equal(apply_raw_flip(a, 6), [[3, 0], [4, 1], [5, 2]])   # clockwise
+    np.testing.assert_array_equal(apply_raw_flip(a, 3), a[::-1, ::-1])
+    with pytest.raises(ValueError):
+        apply_raw_flip(a, 1)
+
+
 @patch('pam.core.photo.rawpy.imread')
 @patch('pam.core.photo.exifread.process_file')
-def test_from_raw_mocked(mock_exif, mock_rawpy, tmp_path):
-    """
-    Test the RAW loading pipeline without needing a real .CR2 file.
-    Mocks exifread to simulate metadata extraction and rawpy to simulate processing.
-    """
+def test_from_raw_reads_linear_bayer_values(mock_exif, mock_rawpy, tmp_path):
+    """Black level subtracted, no colour processing, EXIF timestamp."""
     dummy_raw_path = tmp_path / "dummy_image.CR2"
-    dummy_raw_path.touch()  # Create an empty file to satisfy `open()`
-
-    # 1. Setup the Exifread Mock
-    # Simulate exifread finding a DateTime tag
+    dummy_raw_path.touch()
     mock_tag = MagicMock()
     mock_tag.__str__.return_value = "2026:07:12 10:00:00"
     mock_exif.return_value = {'EXIF DateTimeOriginal': mock_tag}
 
-    # 2. Setup the Rawpy Mock
-    # Simulate rawpy.imread() acting as a context manager and returning an array
-    mock_raw_instance = MagicMock()
-    mock_raw_instance.postprocess.return_value = np.ones((20, 20, 3))
-    mock_rawpy.return_value.__enter__.return_value = mock_raw_instance
+    rgb = np.zeros((6, 8, 3)); rgb[..., 0], rgb[..., 1], rgb[..., 2] = 50, 120, 30
+    mock_rawpy.return_value.__enter__.return_value = fake_raw(*bayer_mosaic(rgb), black=(256, 257, 256, 257))
 
-    # 3. Execute the function
     photo = Photo.from_raw(str(dummy_raw_path))
 
-    # 4. Verify outcomes
     assert photo.timestamp == "2026:07:12 10:00:00"
-    assert photo.data.shape == (20, 20, 3)
-    
-    # Verify that rawpy was called with the correct quality parameters
-    mock_raw_instance.postprocess.assert_called_once_with(
-        use_camera_wb=True, 
-        no_auto_bright=True, 
-        bright=1.0, 
-        demosaic_algorithm=mock_raw_instance.postprocess.call_args.kwargs['demosaic_algorithm'],
-        output_bps=16
-    )
+    assert photo.data.shape == (6, 8, 3)
+    np.testing.assert_allclose(photo.data, rgb)
+
 
 @patch('pam.core.photo.rawpy.imread')
 def test_from_raw_reads_bands_from_their_bayer_pixel(mock_rawpy, tmp_path):
     """Channel i comes from the Bayer pixel of band i, whatever the band order (NIR camera)."""
     from pam.config.settings import BandConfig
-    raw = np.stack([np.full((4, 4), v) for v in (10, 20, 30)], axis=-1)     # R, G, B
-    mock_rawpy.return_value.__enter__.return_value.postprocess.return_value = raw
+    rgb = np.zeros((4, 4, 3)); rgb[..., 0], rgb[..., 1], rgb[..., 2] = 10, 20, 30
+    mock_rawpy.return_value.__enter__.return_value = fake_raw(*bayer_mosaic(rgb))
     band = dict(min_val=0, max_val=100, gain=1.0, offset=0.0, transmitivity=1.0)
     bands = {"nir_red": BandConfig(wavelength=0.81, raw_channel="blue", **band),
              "nir_green": BandConfig(wavelength=0.76, raw_channel="green", **band),

@@ -17,6 +17,17 @@ def _expand_pixels_scipy(img_mask, size=5):
     expanded_img = binary_dilation(img_mask, structure=kernel)
     return expanded_img.astype(int)
 
+def display_rgb(data, percentile=99.5, gamma=1 / 2.2):
+    """
+    Scales linear sensor values to [0, 1] for display only: stretch to a high percentile,
+    then a display gamma (linear RAW values look dark otherwise). NaN (saturated) is white.
+    """
+    data = np.asarray(data, dtype=float)
+    v_max = np.nanpercentile(data, percentile)
+    scaled = np.clip(np.nan_to_num(data, nan=v_max) / v_max, 0, 1) if v_max > 0 else np.zeros_like(data)
+    return scaled ** gamma
+
+
 def plot_photo_rgb(photo, title="RGB Visualization", figsize=(20, 10), show_dem=False, list_gcp=None, save_path=None):
     """
     Display the Photo object using the (H, W, C) format.
@@ -26,10 +37,7 @@ def plot_photo_rgb(photo, title="RGB Visualization", figsize=(20, 10), show_dem=
         return
 
     # Extract the first 3 channels and normalize for display
-    rgb_data = photo.data[:, :, :3].astype(float)
-    v_min, v_max = rgb_data.min(), rgb_data.max()
-    if v_max > v_min:
-        rgb_data = (rgb_data - v_min) / (v_max - v_min)
+    rgb_data = display_rgb(photo.data[:, :, :3])
 
     plt.figure(figsize=figsize)
     plt.imshow(rgb_data)
@@ -87,9 +95,9 @@ def plot_photo_channels(photo, figsize=(15, 5)):
         if photo.spectral_channels:
             wl = photo.spectral_channels.get(names[i])
             if wl: 
-                wl_str = f"\n({wl} nm)"
+                wl_str = f"\n({wl} µm)"
 
-        axes[0, i].imshow(photo.data[:, :, i], cmap='gray')
+        axes[0, i].imshow(display_rgb(photo.data[:, :, i]), cmap='gray', vmin=0, vmax=1)
         axes[0, i].set_title(f"Channel: {names[i]}{wl_str}")
         axes[0, i].axis('off')
 
@@ -106,10 +114,7 @@ def save_photo_rgb(photo, filename, show_dem=False):
         return
 
     # Normalize between 0 and 1
-    rgb_data = photo.data[:, :, :3].astype(float)
-    v_min, v_max = rgb_data.min(), rgb_data.max()
-    if v_max > v_min:
-        rgb_data = (rgb_data - v_min) / (v_max - v_min)
+    rgb_data = display_rgb(photo.data[:, :, :3])
 
     # Merge the DEM mask if requested
     if show_dem and hasattr(photo, 'dem_on_img'):
