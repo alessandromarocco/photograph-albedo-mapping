@@ -61,8 +61,12 @@ cam_nir.set_vsh(compute_viewshed(dem, cam_nir))
 # %%
 # Photographs
 # -----------
-# RAW files are demosaiced in 16 bits without automatic brightness, so that pixel values
-# stay proportional to the radiance. The capture time is read from the EXIF metadata.
+# RAW files are read as linear Bayer sensor values (black level subtracted, bilinear
+# demosaicing, no white balance, colour matrix or gamma), so that pixel values stay
+# proportional to the radiance. Each band is read from its Bayer pixel (``raw_channel``).
+# The capture time is read from the EXIF metadata. Displays stretch each channel
+# separately and apply a display gamma (``balance=False`` keeps the relative channel
+# levels); the data are not modified.
 from pam.core.photo import Photo
 from pam.visualization.images import plot_photo_channels, plot_photo_rgb
 
@@ -104,8 +108,8 @@ print(f"Spectral bands: {stack.channel_names}")
 print(f"Wavelengths (µm): {stack.wavelengths}")
 
 plot_stack(stack)
-plot_stack_rgb(stack, 0, 1, 2)  # VIS bands
-plot_stack_rgb(stack, 3, 4, 5)  # NIR bands
+plot_stack_rgb(stack, 2, 1, 0)  # VIS bands (red, green, blue)
+plot_stack_rgb(stack, 5, 4, 3)  # NIR bands (nir_red, nir_green, nir_blue)
 
 # %%
 # The stack can be saved as a multi-band GeoTIFF keeping band names, wavelengths and

@@ -17,27 +17,55 @@ def _expand_pixels_scipy(img_mask, size=5):
     expanded_img = binary_dilation(img_mask, structure=kernel)
     return expanded_img.astype(int)
 
-def display_rgb(data, percentile=99.5, gamma=1 / 2.2):
+def display_rgb(data, balance=True, percentile=99.5, gamma=1 / 2.2):
     """
-    Scales linear sensor values to [0, 1] for display only: stretch to a high percentile,
-    then a display gamma (linear RAW values look dark otherwise). NaN (saturated) is white.
+    Scales linear sensor values to [0, 1] for display only (the data are not modified).
+
+    Values are stretched to a high percentile of the pixels with signal (> 0; cells outside
+    the camera view are 0), then a display gamma is applied (linear values look dark
+    otherwise). NaN (saturated) is shown white.
+
+    Args:
+        data (numpy.ndarray): (H, W) or (H, W, C) linear values.
+        balance (bool): Stretch each channel to its own percentile (a display white balance:
+                        raw Bayer values are green-dominated in VIS). If False, one common
+                        percentile keeps the relative channel levels.
+        percentile (float): Percentile mapped to 1.
+        gamma (float): Display gamma exponent.
+
+    Returns:
+        numpy.ndarray: Array of the same shape in [0, 1].
     """
     data = np.asarray(data, dtype=float)
-    v_max = np.nanpercentile(data, percentile)
-    scaled = np.clip(np.nan_to_num(data, nan=v_max) / v_max, 0, 1) if v_max > 0 else np.zeros_like(data)
-    return scaled ** gamma
+    channels = data[..., np.newaxis] if data.ndim == 2 else data
+
+    def top(values):
+        values = values[np.isfinite(values) & (values > 0)]
+        return np.percentile(values, percentile) if values.size else 1.0
+
+    v_common = top(channels)
+    out = np.empty_like(channels)
+    for c in range(channels.shape[-1]):
+        v_max = top(channels[..., c]) if balance else v_common
+        scaled = np.nan_to_num(channels[..., c], nan=v_max) / v_max
+        out[..., c] = np.clip(scaled, 0, 1) ** gamma
+    return out[..., 0] if data.ndim == 2 else out
 
 
-def plot_photo_rgb(photo, title="RGB Visualization", figsize=(20, 10), show_dem=False, list_gcp=None, save_path=None):
+def plot_photo_rgb(photo, title="RGB Visualization", figsize=(20, 10), show_dem=False, list_gcp=None,
+                   save_path=None, balance=True):
     """
     Display the Photo object using the (H, W, C) format.
+
+    The first three channels are shown as (red, green, blue). `balance` stretches each
+    channel separately (see `display_rgb`).
     """
     if photo.data.shape[-1] < 3:
         print("Error: Minimum 3 channels required for RGB plotting.")
         return
 
     # Extract the first 3 channels and normalize for display
-    rgb_data = display_rgb(photo.data[:, :, :3])
+    rgb_data = display_rgb(photo.data[:, :, :3], balance=balance)
 
     plt.figure(figsize=figsize)
     plt.imshow(rgb_data)
@@ -104,7 +132,7 @@ def plot_photo_channels(photo, figsize=(15, 5)):
     plt.tight_layout()
     plt.show()
 
-def save_photo_rgb(photo, filename, show_dem=False):
+def save_photo_rgb(photo, filename, show_dem=False, balance=True):
     """
     Save the image into an RGB format (JPEG, PNG, etc.).
     If show_dem is True, the DEM overlay is merged with the image using red pixels.
@@ -114,7 +142,7 @@ def save_photo_rgb(photo, filename, show_dem=False):
         return
 
     # Normalize between 0 and 1
-    rgb_data = display_rgb(photo.data[:, :, :3])
+    rgb_data = display_rgb(photo.data[:, :, :3], balance=balance)
 
     # Merge the DEM mask if requested
     if show_dem and hasattr(photo, 'dem_on_img'):
@@ -180,13 +208,15 @@ def plot_stack(stack, figsize=(5, 5/3), cmap=cm.batlow):
     plt.show()
 
 
-def plot_stack_rgb(stack, r_idx=0, g_idx=1, b_idx=2, figsize=(30, 20), save_path=None):
+def plot_stack_rgb(stack, r_idx=2, g_idx=1, b_idx=0, figsize=(30, 20), save_path=None, balance=True):
     """
     Combines three channels of a ProjectedStack into an RGB composite and displays it.
+
+    Channels are sorted by wavelength: (2, 1, 0) is the VIS true-colour composite, (5, 4, 3)
+    the NIR composite. `balance` stretches each channel separately (see `display_rgb`).
     """
     try:
-        # Relies on the get_rgb logic safely housed inside the data container
-        rgb = stack.get_rgb(r_idx, g_idx, b_idx)
+        rgb = display_rgb(stack.get_rgb(r_idx, g_idx, b_idx), balance=balance)
     except ValueError as e:
         print(e)
         return

@@ -261,7 +261,7 @@ def test_projected_stack_get_set_channel(sample_spatial_meta):
     assert np.all(stack.get_channel_data(0.55) == 5.0)
 
 def test_projected_stack_get_rgb(sample_spatial_meta):
-    """Verify float normalizing logic calculates RGB matrices inside bounds."""
+    """Channels are returned in (red, green, blue) order, without rescaling."""
     meta = sample_spatial_meta
     base = Raster(np.zeros((10,10)), meta["cols"], meta["rows"], meta["xmin"], meta["ymin"], meta["dl"], meta["crs"])
     stack = ProjectedStack(base)
@@ -275,10 +275,9 @@ def test_projected_stack_get_rgb(sample_spatial_meta):
     rgb = stack.get_rgb(r_idx=2, g_idx=1, b_idx=0)
     
     assert rgb.shape == (10, 10, 3)
-    # Checks tracking inversion mapping (BGR extraction sequence)
-    assert np.allclose(rgb[:, :, 0], 1.0) # Blue rescales to 1.0
-    assert np.allclose(rgb[:, :, 1], 0.5) # Green rescales to 0.5
-    assert np.allclose(rgb[:, :, 2], 0.0) # Red remains 0.0
+    assert np.allclose(rgb[:, :, 0], 0.0)       # red (0.60 µm)
+    assert np.allclose(rgb[:, :, 1], 32767.5)   # green
+    assert np.allclose(rgb[:, :, 2], 65535.0)   # blue (0.46 µm)
 
 def test_projected_stack_file_io_lifecycle(sample_spatial_meta, tmp_path):
     """Verifies multi-band tiff writing, tag serialization and accurate unpacking."""

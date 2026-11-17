@@ -251,15 +251,17 @@ class ProjectedStack(Raster):
         """Retrieves the 2D array for a specific wavelength."""
         return self.data[:, :, self.wavelengths.index(wl)]
 
-    def get_rgb(self, r_idx=0, g_idx=1, b_idx=2):
-        """Extracts and normalizes a 3-band array for RGB processing."""
+    def get_rgb(self, r_idx=2, g_idx=1, b_idx=0):
+        """
+        Extracts three channels as an (rows, cols, 3) array ordered (red, green, blue).
+
+        Channels are sorted by wavelength, so the defaults (2, 1, 0) give a true-colour
+        composite of the first three channels. Values are not rescaled (sensor DN); use
+        `pam.visualization.images.display_rgb` for display.
+        """
         if len(self.channels) < 3:
             raise ValueError(f"Error: Stack only has {len(self.channels)} channels. Need at least 3 for RGB.")
-
-        # Extract the 3 bands (Note: your original code swapped B and R to match certain OpenCV expectations)
-        rgb = self.data[:, :, [b_idx, g_idx, r_idx]].astype(float)
-        rgb = rgb / 65535.0
-        return rgb
+        return self.data[:, :, [r_idx, g_idx, b_idx]].astype(float)
 
     def save_tiff(self, filename):
         """Overrides the mother class to save a multi-band GeoTIFF with metadata."""
