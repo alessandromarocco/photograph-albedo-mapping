@@ -89,7 +89,9 @@ class Camera:
             vectorU = vectorU / np.linalg.norm(vectorU)
 
         # 4. Correction for the roll of the camera
-        rolladd = np.tan(np.radians(-self.roll))
+        # Same floating-point expression as the legacy code (np.radians rounds differently
+        # in the last bit, which changes the path of the GCP pose optimizer)
+        rolladd = np.tan(-self.roll * np.pi / 180)
         vectorU[2] += rolladd
         
         if np.linalg.norm(vectorU) != 0:

@@ -119,49 +119,19 @@ class Projector:
     def project_points(self, points, ids=None):
         """
         Project a list of points in real-world coordinates onto the image plane,
-        rather than projecting the whole DEM.
-        
+        rather than projecting the whole DEM (see `project_points`).
+
         Args:
             points (np.ndarray): An Nx3 array of 3D coordinates.
-            ids (np.ndarray, optional): Array of identifiers for the points.
-            
+            ids (np.ndarray, optional): Unused, kept for compatibility.
+
         Returns:
             np.ndarray: An Nx2 array of (u, v) image coordinates.
         """
-        points = np.atleast_2d(points)
-        n_points = points.shape[0]
-        if ids is None: 
-            ids = np.arange(n_points)
+        if self.cam.Ttrans is None:
+            self.cam.compute_projmatrices(self.dem)
+        return project_points(self.cam, self.dem, points, self.img.data.shape[:2])
 
-        tx = points[:, 0] - self.dem.xmin + self.cam.Ttrans[0, 3]
-        ty = points[:, 1] - self.dem.ymin + self.cam.Ttrans[1, 3]
-        tz = points[:, 2] + self.cam.Ttrans[2, 3]
-
-        # Correction for Earth curvature
-        drop = (tx**2 + ty**2) / 12742000
-        tz_corr = tz - drop
- 
-        imgx = self.cam.Tview[0, 0] * tx + self.cam.Tview[0, 1] * ty + self.cam.Tview[0, 2] * tz_corr + self.cam.Tview[0, 3]
-        imgy = self.cam.Tview[1, 0] * tx + self.cam.Tview[1, 1] * ty + self.cam.Tview[1, 2] * tz_corr + self.cam.Tview[1, 3]
-        imgz = self.cam.Tview[2, 0] * tx + self.cam.Tview[2, 1] * ty + self.cam.Tview[2, 2] * tz_corr + self.cam.Tview[2, 3]
-
-        imrows, imcols = self.img.data.shape[:2]
-        mid1, mid2 = imcols / 2.0, imrows / 2.0
-        resolution = imcols / self.cam.w / 100
-        scale = 100 * (self.cam.w / 2.0) * resolution
-        w_f = (self.cam.w / 2.0) / self.cam.focal
-
-        imgw = w_f * imgz
-        
-        with np.errstate(divide='ignore', invalid='ignore'):
-            u = (imgx / imgw) * scale + mid1
-            v = (imgy / imgw) * scale + mid2
-
-        v = self.img.data.shape[0] - v
-        uv_coords = np.column_stack((u, v))
-
-        return uv_coords
-    
     def img_projection(self):
         """
         Projects all image channels back onto the DEM grid.
@@ -199,3 +169,47 @@ class Projector:
             projected_list.append(proj_ch)
 
         return projected_list
+
+def project_points(cam, dem, points, image_shape):
+    """
+    Projects points in real-world coordinates onto the image plane (report §4.2).
+
+    Same perspective projection and Earth-curvature correction as
+    `Projector.dem_projection`. Only the image size is needed, not the image itself.
+
+    Args:
+        cam (Camera): Camera with its transformation matrices computed on `dem`.
+        dem (DEM): DEM whose south-west corner is the origin of the camera matrices.
+        points (np.ndarray): An Nx3 array of (x, y, z) coordinates (DEM CRS, meters).
+        image_shape (tuple): Image size (rows, cols) in pixels.
+
+    Returns:
+        np.ndarray: An Nx2 array of (u, v) pixel coordinates: column from the left,
+                    row from the top (as pointed on the image).
+    """
+    points = np.atleast_2d(points)
+
+    tx = points[:, 0] - dem.xmin + cam.Ttrans[0, 3]
+    ty = points[:, 1] - dem.ymin + cam.Ttrans[1, 3]
+    tz = points[:, 2] + cam.Ttrans[2, 3]
+
+    # Correction for Earth curvature: drop d^2 / (2 R), R = 6371 km
+    tz = tz - (tx**2 + ty**2) / 12742000
+
+    imgx = cam.Tview[0, 0] * tx + cam.Tview[0, 1] * ty + cam.Tview[0, 2] * tz + cam.Tview[0, 3]
+    imgy = cam.Tview[1, 0] * tx + cam.Tview[1, 1] * ty + cam.Tview[1, 2] * tz + cam.Tview[1, 3]
+    imgz = cam.Tview[2, 0] * tx + cam.Tview[2, 1] * ty + cam.Tview[2, 2] * tz + cam.Tview[2, 3]
+
+    imrows, imcols = image_shape
+    mid1, mid2 = imcols / 2.0, imrows / 2.0
+    resolution = imcols / cam.w / 100
+    scale = 100 * (cam.w / 2.0) * resolution
+    w_f = (cam.w / 2.0) / cam.focal
+
+    imgw = w_f * imgz
+    with np.errstate(divide='ignore', invalid='ignore'):
+        u = (imgx / imgw) * scale + mid1
+        v = (imgy / imgw) * scale + mid2
+
+    # Image rows are counted from the top
+    return np.column_stack((u, imrows - v))
