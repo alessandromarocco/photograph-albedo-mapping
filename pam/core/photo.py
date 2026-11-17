@@ -11,6 +11,9 @@ import exifread
 import rawpy
 import tifffile
 
+# Local application imports
+from pam.config.settings import RAW_CHANNELS
+
 class Photo:
     """
     Represents an unprojected terrestrial photograph.
@@ -51,8 +54,29 @@ class Photo:
     @classmethod
     def from_raw(cls, raw_path, timestamp=None, spectral_channels=None):
         """
-        Import a RAW file while maintaining the native (H, W, C) format.
+        Import a RAW file in (H, W, C) format.
+
+        Without `spectral_channels`, channels are in demosaiced order (red, green, blue).
+        With band configurations, channel i is read from the Bayer pixel given by the
+        `raw_channel` of the i-th band, whatever the order of the bands.
+
+        Args:
+            raw_path (str): RAW file.
+            timestamp (str, optional): Capture time; read from EXIF if not given.
+            spectral_channels (dict, optional): Band name -> BandConfig (with raw_channel).
+
+        Raises:
+            ValueError: If a band configuration has no raw_channel.
         """
+        order = None
+        if spectral_channels:
+            missing = [name for name, band in spectral_channels.items()
+                       if getattr(band, 'raw_channel', None) is None]
+            if missing:
+                raise ValueError(f"Bands {missing} have no raw_channel: the Bayer pixel of each "
+                                 "band must be given explicitly in the camera configuration.")
+            order = [RAW_CHANNELS.index(band.raw_channel) for band in spectral_channels.values()]
+
         if timestamp is None:
             with open(raw_path, 'rb') as f:
                 tags = exifread.process_file(f, stop_tag='EXIF DateTimeOriginal')
@@ -71,7 +95,9 @@ class Photo:
                 demosaic_algorithm=rawpy.DemosaicAlgorithm(10),
                 output_bps=16
             )
-            
+
+        if order is not None:
+            data = data[:, :, order]
         return cls(data, timestamp, spectral_channels)
 
     @classmethod

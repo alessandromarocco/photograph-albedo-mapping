@@ -172,3 +172,34 @@ def test_from_raw_mocked(mock_exif, mock_rawpy, tmp_path):
         demosaic_algorithm=mock_raw_instance.postprocess.call_args.kwargs['demosaic_algorithm'],
         output_bps=16
     )
+
+@patch('pam.core.photo.rawpy.imread')
+def test_from_raw_reads_bands_from_their_bayer_pixel(mock_rawpy, tmp_path):
+    """Channel i comes from the Bayer pixel of band i, whatever the band order (NIR camera)."""
+    from pam.config.settings import BandConfig
+    raw = np.stack([np.full((4, 4), v) for v in (10, 20, 30)], axis=-1)     # R, G, B
+    mock_rawpy.return_value.__enter__.return_value.postprocess.return_value = raw
+    band = dict(min_val=0, max_val=100, gain=1.0, offset=0.0, transmitivity=1.0)
+    bands = {"nir_red": BandConfig(wavelength=0.81, raw_channel="blue", **band),
+             "nir_green": BandConfig(wavelength=0.76, raw_channel="green", **band),
+             "nir_blue": BandConfig(wavelength=0.72, raw_channel="red", **band)}
+
+    photo = Photo.from_raw(str(tmp_path / "x.CR2"), timestamp="t", spectral_channels=bands)
+
+    assert photo.get_channel("nir_red")[0][0, 0] == 30
+    assert photo.get_channel("nir_blue")[0][0, 0] == 10
+    assert photo.get_channel("nir_green")[1] == 0.76
+
+
+@patch('pam.core.photo.rawpy.imread')
+def test_from_raw_requires_raw_channel(mock_rawpy, tmp_path):
+    from pam.config.settings import BandConfig
+    bands = {"vis_red": BandConfig(0.6, 0, 100, 1.0, 0.0, 1.0)}
+    with pytest.raises(ValueError, match="raw_channel"):
+        Photo.from_raw(str(tmp_path / "x.CR2"), timestamp="t", spectral_channels=bands)
+
+
+def test_band_config_rejects_unknown_raw_channel():
+    from pam.config.settings import BandConfig
+    with pytest.raises(ValueError, match="raw_channel"):
+        BandConfig(0.6, 0, 100, 1.0, 0.0, 1.0, raw_channel="nir")

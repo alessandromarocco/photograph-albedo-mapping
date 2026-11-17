@@ -13,15 +13,31 @@ def _resolve(path, base_dir):
     path = Path(path).expanduser()
     return path if path.is_absolute() else (Path(base_dir) / path).resolve()
 
+RAW_CHANNELS = ("red", "green", "blue")
+
+
 @dataclass
 class BandConfig:
-    """Holds radiometric and spectral properties for a single camera band."""
+    """
+    Holds radiometric and spectral properties for a single camera band.
+
+    `raw_channel` is the Bayer pixel colour ('red', 'green', 'blue') the band is read from
+    in the RAW file. It is explicit because band names follow wavelength, not the Bayer
+    filter: on the modified NIR camera, the Bayer blue pixel is the longest-wavelength
+    channel (nir_red) and the Bayer red pixel the shortest (nir_blue). The calibration
+    (min_val, max_val, gain, offset) applies to the digital numbers of that pixel.
+    """
     wavelength: float
     min_val: int
     max_val: int
     gain: float
     offset: float
     transmitivity: float
+    raw_channel: Optional[str] = None
+
+    def __post_init__(self):
+        if self.raw_channel is not None and self.raw_channel not in RAW_CHANNELS:
+            raise ValueError(f"raw_channel must be one of {RAW_CHANNELS}, got {self.raw_channel!r}.")
 
     def update(self, **kwargs):
         """
