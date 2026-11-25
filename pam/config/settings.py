@@ -102,9 +102,14 @@ class CameraConfig:
 
 @dataclass
 class AtmosphereConfig:
-    """Configuration class for SBDART atmospheric modeling parameters."""
+    """
+    Configuration class for SBDART atmospheric modeling parameters.
+
+    `pressure` (hPa) is optional: by default, the ground pressure is the standard atmosphere
+    pressure at each elevation. Give it only for a single site (e.g. a measured pressure): it
+    is then used as it is, whatever the elevation.
+    """
     pollution: str
-    pressure: float
     temperature: float
     relative_humidity: float
     angstroms_exponent: float
@@ -112,6 +117,7 @@ class AtmosphereConfig:
     lower_limit: float
     upper_limit: float
     resolution: float
+    pressure: Optional[float] = None
 
     @classmethod
     def from_yaml(cls, path):

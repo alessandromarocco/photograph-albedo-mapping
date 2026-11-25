@@ -43,9 +43,22 @@ class IrradianceModel(Protocol):
         ...
 
 
+def standard_pressure(elevation):
+    """
+    Standard atmosphere pressure (hPa) at an elevation (m), valid in the troposphere.
+    """
+    return 1013.25 * (1.0 - elevation / 44330.8) ** 5.25588
+
+
 class SBDARTModel:
     """
     Clear-sky irradiance from the SBDART radiative transfer model (via AtmosRT).
+
+    The elevation enters through the ground pressure only, and SBDART is run with its output
+    at its own ground (AtmosRT `elevation`=0, SBDART `ZOUT`). `PBAR` rescales the profile from
+    the ground, and the SBDART surface is always at z = 0: giving both the site pressure and
+    the site elevation would remove the air below the site twice, along with the water vapour
+    and aerosols below the output level (which is also rounded to the 1 km profile grid).
 
     Attributes:
         config (AtmosphereConfig): SBDART parameters (aerosols, pressure, temperature,
@@ -57,14 +70,18 @@ class SBDARTModel:
 
     def spectrum(self, elevation, time_utc, lat, lon):
         """Runs SBDART once; see `IrradianceModel.spectrum`."""
+        pressure = self.config.pressure
+        if pressure is None:
+            pressure = standard_pressure(elevation)
+
         model = atmosrt.SBdart(
             atmosrt.settings.pollution[self.config.pollution],
-            pressure=self.config.pressure,
+            pressure=pressure,
             temperature=self.config.temperature,
             relative_humidity=self.config.relative_humidity,
             angstroms_exponent=self.config.angstroms_exponent,
             atmosphere=self.config.atmosphere,
-            elevation=elevation,
+            elevation=0,   # output at the ground, see the class docstring
             time=time_utc,
             latitude=lat,
             longitude=lon,

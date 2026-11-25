@@ -9,12 +9,15 @@ from datetime import datetime, timezone
 
 import pytest
 import numpy as np
+import pandas as pd
 
 # Local application imports
+from pam.config.settings import AtmosphereConfig
 from pam.core.raster import DEM
 from pam.geometry.solar import SunPosition, solar_position
+from pam.radiometry import atmosphere
 from pam.radiometry.atmosphere import (
-    compute_flat_irradiance, compute_illumination_cosine,
+    SBDARTModel, standard_pressure, compute_flat_irradiance, compute_illumination_cosine,
     apply_topographic_correction, compute_global_irradiance
 )
 
@@ -95,6 +98,56 @@ def test_flat_irradiance_runs_model_at_dem_center(dem):
     _, time_utc, lat, lon = model.calls[0]
     assert time_utc == TIME
     assert -17.0 < lat < -16.0 and -69.0 < lon < -68.0
+
+
+# ==============================================================================
+# TESTS: SBDART ELEVATION AND PRESSURE
+# ==============================================================================
+
+@pytest.fixture
+def sbdart_inputs(monkeypatch):
+    """Records the AtmosRT arguments of each SBDART run, without running SBDART."""
+    inputs = []
+
+    class FakeSBdart:
+        def __init__(self, *args, **kwargs):
+            inputs.append(kwargs)
+
+        def spectrum(self):
+            return pd.DataFrame({'direct': [1.0] * 3, 'global': [1.5] * 3}, index=WL)
+
+    monkeypatch.setattr(atmosphere.atmosrt, 'SBdart', FakeSBdart)
+    return inputs
+
+
+def atm_config(**kwargs):
+    return AtmosphereConfig(pollution='pristine', temperature=5.0,
+                            relative_humidity=45.0, angstroms_exponent=1.6,
+                            atmosphere='tropical', lower_limit=0.28, upper_limit=2.8,
+                            resolution=0.01, **kwargs)
+
+
+def test_standard_pressure():
+    assert standard_pressure(0.0) == pytest.approx(1013.25)
+    assert standard_pressure(5100.0) == pytest.approx(533.0, abs=0.5)
+
+
+def test_sbdart_elevation_enters_through_pressure_only(sbdart_inputs):
+    """SBDART elevation (ZOUT) stays 0: pressure and elevation must not be counted twice."""
+    model = SBDARTModel(atm_config())
+    for elevation in (4900.0, 5100.0, 5500.0):
+        model.spectrum(elevation, TIME, -16.27, -68.14)
+
+    assert [kw['elevation'] for kw in sbdart_inputs] == [0, 0, 0]
+    pressures = [kw['pressure'] for kw in sbdart_inputs]
+    assert pressures[0] > pressures[1] > pressures[2]
+    assert pressures[1] == pytest.approx(533.0, abs=0.5)
+
+
+def test_sbdart_given_pressure_used_as_is(sbdart_inputs):
+    SBDARTModel(atm_config(pressure=667.0)).spectrum(3410.0, TIME, -16.5, -68.1)
+    assert sbdart_inputs[0]['pressure'] == 667.0
+    assert sbdart_inputs[0]['elevation'] == 0
 
 
 # ==============================================================================
