@@ -52,6 +52,8 @@ class Photo:
                 
 
         self.dem_on_img = None
+        # RAW only: detected clipping levels per Bayer colour (see read_bayer_raw)
+        self.clipping_levels = None
 
     @classmethod
     def from_raw(cls, raw_path, timestamp=None, spectral_channels=None):
@@ -90,10 +92,12 @@ class Photo:
                 if timestamp is None:
                     print(f"Warning: Missing date and time metadata for {raw_path}.")
 
-        data = read_bayer_raw(raw_path)
+        data, levels = read_bayer_raw(raw_path, return_levels=True)
         if order is not None:
             data = data[:, :, order]
-        return cls(data, timestamp, spectral_channels)
+        photo = cls(data, timestamp, spectral_channels)
+        photo.clipping_levels = levels
+        return photo
 
     @classmethod
     def from_tiff(cls, file_paths, spectral_channels=None, timestamp=None):
@@ -217,29 +221,94 @@ def apply_raw_flip(data, flip):
     return np.rot90(data, k=rotations[flip], axes=(0, 1))
 
 
-def read_bayer_raw(raw_path):
+def _pile_up(values, extreme, toward, tolerance, min_count, contrast, width):
+    """Whether photosites pile up at an extreme value (clipping), see `clipping_levels`."""
+    distance = toward * (extreme - values)            # >= 0, inward from the extreme
+    at_extreme = np.count_nonzero(distance <= tolerance)
+    inside = np.count_nonzero((distance > tolerance) & (distance <= tolerance + width))
+    expected = inside / width * (tolerance + 1)        # same density as just inside
+    return at_extreme >= min_count and at_extreme >= contrast * max(expected, 1.0)
+
+
+def clipping_levels(mosaic, colors, tolerance=1, min_count=4, contrast=4, width=64):
+    """
+    Detects the raw levels where the sensor clipped, per colour of the filter array.
+
+    Clipped photosites pile up at one value (within a DN). That value depends on the camera
+    AND the ISO: e.g. the Canon EOS 5D Mark II clips at 15 760 at full ISOs but at 12 810 at
+    ISO 160/320/640, the EOS 400D at 3 726 at ISO 100 and 4 057 above, whatever the LibRaw
+    `white_level` and the bit depth. It is therefore read in each image: a pile-up at the
+    highest (or lowest) value of a colour, denser than the values just inside. Without
+    pile-up, or for a uniform colour, nothing is considered clipped at that end.
+
+    Args:
+        mosaic (numpy.ndarray): (H, W) raw values (before black subtraction).
+        colors (numpy.ndarray): (H, W) colour index of each photosite.
+        tolerance (int): The pile-up spans the extreme value and the `tolerance` next ones.
+        min_count (int): Minimum number of photosites in the pile-up.
+        contrast (float): Minimum ratio between the pile-up and the count expected from the
+                          density of the `width` DN just inside.
+        width (int): Width (DN) of the reference interval.
+
+    Returns:
+        dict: Colour index -> (low, high) clipping levels (raw DN, NaN when nothing
+              clipped at that end).
+    """
+    levels = {}
+    for color in np.unique(colors):
+        values = mosaic[colors == color]
+        low, high = float(values.min()), float(values.max())
+        if high - low <= tolerance:   # uniform colour (synthetic data): nothing to compare
+            levels[int(color)] = (np.nan, np.nan)
+            continue
+        levels[int(color)] = (
+            low if _pile_up(values, low, -1, tolerance, min_count, contrast, width) else np.nan,
+            high if _pile_up(values, high, 1, tolerance, min_count, contrast, width) else np.nan,
+        )
+    return levels
+
+
+def clipped_photosites(mosaic, colors, levels, tolerance=1):
+    """Boolean mask of the photosites at a clipping level (see `clipping_levels`)."""
+    clipped = np.zeros(mosaic.shape, dtype=bool)
+    for color, (low, high) in levels.items():
+        here = colors == color
+        if np.isfinite(high):
+            clipped |= here & (mosaic >= high - tolerance)
+        if np.isfinite(low):
+            clipped |= here & (mosaic <= low + tolerance)
+    return clipped
+
+
+def read_bayer_raw(raw_path, return_levels=False):
     """
     Reads the linear Bayer values of a RAW file, demosaiced at full resolution.
 
     Photosite values minus the per-channel black level, in sensor digital numbers (e.g.
-    0 to ~14 600 for a 14-bit Canon EOS 5D Mark II). Saturated photosites (at the white
-    level) make the values that use them NaN. The image is oriented as the camera did.
+    0 to ~14 700 for a 14-bit Canon EOS 5D Mark II, ~3 800 for a 12-bit EOS 400D). Clipped
+    photosites (saturated, or at the bottom of the range) are detected in the image itself
+    (`clipping_levels`) and make the values that use them NaN. The image is oriented as the
+    camera did.
 
     Args:
         raw_path (str): RAW file.
+        return_levels (bool): Also return the detected clipping levels.
 
     Returns:
-        numpy.ndarray: (H, W, 3) float32 array, channels (red, green, blue).
+        numpy.ndarray: (H, W, 3) float32 array, channels (red, green, blue); with
+                       `return_levels`, a tuple (array, levels), levels as returned by
+                       `clipping_levels` (raw DN, before black subtraction).
     """
     with rawpy.imread(raw_path) as raw:
         mosaic = raw.raw_image_visible.astype(np.float32)
         colors = raw.raw_colors_visible.copy()
         black = np.asarray(raw.black_level_per_channel, dtype=np.float32)
-        saturated = mosaic >= raw.white_level
         flip = raw.sizes.flip
         color_desc = raw.color_desc.decode()
 
     if color_desc[:3] != "RGB":
         raise ValueError(f"Unsupported colour filter array {color_desc!r}.")
-    data = demosaic_bilinear(mosaic - black[colors], colors, saturated)
-    return apply_raw_flip(data, flip)
+    levels = clipping_levels(mosaic, colors)
+    clipped = clipped_photosites(mosaic, colors, levels)
+    data = apply_raw_flip(demosaic_bilinear(mosaic - black[colors], colors, clipped), flip)
+    return (data, levels) if return_levels else data

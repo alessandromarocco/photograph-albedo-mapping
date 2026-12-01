@@ -13,7 +13,8 @@ import tifffile
 from unittest.mock import patch, MagicMock
 
 # Local application imports
-from pam.core.photo import Photo, apply_raw_flip, demosaic_bilinear
+from pam.core.photo import (
+    Photo, apply_raw_flip, clipped_photosites, clipping_levels, demosaic_bilinear)
 
 
 # ==============================================================================
@@ -184,6 +185,43 @@ def test_demosaic_flags_saturated_photosites():
     assert np.isnan(out[..., 0]).sum() == 9      # the photosite and its 8 neighbours
 
 
+def clipped_scene(high, rng, n=200, size=(60, 80), black=256):
+    """Raw mosaic: a smooth scene from black + 50 to 90 % of the range, `n` photosites per
+    colour clipped at `high` (none if `high` is None)."""
+    colors = bayer_mosaic(np.zeros(size + (3,)))[1]
+    top = (high or 4095) - black
+    mosaic = black + rng.uniform(50, 0.9 * top, size).round()
+    if high is not None:
+        for color in range(4):
+            where = np.flatnonzero(colors == color)[:n]
+            mosaic.flat[where] = high
+    return mosaic, colors
+
+
+@pytest.mark.parametrize("high", [3726, 4057, 12810, 15760])   # 12-bit 400D, 14-bit 5D II
+def test_clipping_levels_found_in_the_image_whatever_the_bit_depth(high):
+    mosaic, colors = clipped_scene(high, np.random.default_rng(0))
+    levels = clipping_levels(mosaic, colors)
+    assert all(level == (pytest.approx(np.nan, nan_ok=True), high) for level in levels.values())
+    clipped = clipped_photosites(mosaic, colors, levels)
+    assert clipped.sum() == 4 * 200
+
+
+def test_no_clipping_without_pile_up():
+    """A bright but unclipped image: nothing flagged, even above a nominal white level."""
+    mosaic, colors = clipped_scene(None, np.random.default_rng(1))
+    levels = clipping_levels(mosaic, colors)
+    assert all(np.isnan(low) and np.isnan(high) for low, high in levels.values())
+    assert not clipped_photosites(mosaic, colors, levels).any()
+
+
+def test_clipping_at_the_bottom_of_the_range():
+    mosaic, colors = clipped_scene(None, np.random.default_rng(2))
+    mosaic[colors == 2] = np.maximum(mosaic[colors == 2], 900)   # blue clipped at 900
+    levels = clipping_levels(mosaic, colors)
+    assert levels[2][0] == 900 and np.isnan(levels[0][0])
+
+
 def test_apply_raw_flip():
     a = np.arange(6).reshape(2, 3)
     assert apply_raw_flip(a, 0).shape == (2, 3)
@@ -209,8 +247,20 @@ def test_from_raw_reads_linear_bayer_values(mock_exif, mock_rawpy, tmp_path):
     photo = Photo.from_raw(str(dummy_raw_path))
 
     assert photo.timestamp == "2026:07:12 10:00:00"
+    assert all(np.isnan(low) and np.isnan(high) for low, high in photo.clipping_levels.values())
     assert photo.data.shape == (6, 8, 3)
     np.testing.assert_allclose(photo.data, rgb)
+
+
+@patch('pam.core.photo.rawpy.imread')
+def test_from_raw_flags_clipping_below_the_nominal_white_level(mock_rawpy, tmp_path):
+    """ISO 160 on a 5D Mark II: clipped at 12 810, below LibRaw's white level (15 600)."""
+    mosaic, colors = clipped_scene(12810, np.random.default_rng(3), black=1024)
+    mock_rawpy.return_value.__enter__.return_value = fake_raw(
+        mosaic - 1024, colors, black=(1024,) * 4, white=15600)
+    photo = Photo.from_raw(str(tmp_path / "x.CR2"), timestamp="t")
+    assert photo.clipping_levels[0][1] == 12810
+    assert np.isnan(photo.data).any()
 
 
 @patch('pam.core.photo.rawpy.imread')
