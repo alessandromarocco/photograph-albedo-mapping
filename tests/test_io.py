@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest.mock import patch, MagicMock
 
 # Local application imports
-from pam.io.exif import parse_exif_datetime, read_exif_datetime, to_utc
+from pam.io.exif import parse_exif_datetime, read_camera_id, read_exif_datetime, to_utc
 from pam.io.pairing import (
     PhotoPair, scan_photos, filter_by_time_of_day, pair_photos, save_pairs, load_pairs
 )
@@ -41,6 +41,20 @@ def test_read_exif_datetime_fallback_and_missing(mock_exif, tmp_path):
 
     mock_exif.return_value = {}
     assert read_exif_datetime(raw_file) is None
+
+
+@patch('pam.io.exif.exifread.process_file')
+def test_read_camera_id_standard_tag_then_makernote(mock_exif, tmp_path):
+    raw_file = tmp_path / "IMG_0001.CR2"
+    raw_file.write_bytes(b"")
+    mock_exif.return_value = {'Image Make': 'Canon', 'Image Model': 'Canon EOS 5D Mark II',
+                              'MakerNote SerialNumber': '3331611977'}
+    assert read_camera_id(raw_file) == {'make': 'Canon', 'model': 'Canon EOS 5D Mark II',
+                                        'serial': '3331611977'}
+    mock_exif.return_value = {'EXIF BodySerialNumber': '042', 'MakerNote SerialNumber': '7'}
+    assert read_camera_id(raw_file)['serial'] == '042'
+    mock_exif.return_value = {}
+    assert read_camera_id(raw_file) == {'make': None, 'model': None, 'serial': None}
 
 
 def test_to_utc_positive_and_negative_offsets():

@@ -55,6 +55,36 @@ def read_exif_datetime(file_path):
         return None
 
 
+# Tags of the body serial number: standard EXIF 2.3 tag, then the Canon MakerNote (EOS 5D Mark
+# II, 400D: only the MakerNote has it)
+SERIAL_TAGS = ('EXIF BodySerialNumber', 'MakerNote SerialNumber')
+
+
+def read_camera_id(file_path):
+    """
+    Reads the camera model and body serial number of an image.
+
+    The serial number tells two bodies of the same model apart: each body has its own
+    radiometric calibration.
+
+    Args:
+        file_path (str or Path): Path to the image file (e.g. a .CR2 RAW file).
+
+    Returns:
+        dict: 'make', 'model' and 'serial' (str, None when the tag is missing).
+    """
+    with open(file_path, 'rb') as f:
+        # details=True: the Canon serial number is in the MakerNote
+        tags = exifread.process_file(f, details=True)
+
+    def text(*keys):
+        values = [str(tags[key]).strip() for key in keys if key in tags]
+        return next((value for value in values if value), None)
+
+    return {'make': text('Image Make'), 'model': text('Image Model'),
+            'serial': text(*SERIAL_TAGS)}
+
+
 def to_utc(camera_time, utc_offset_hours):
     """
     Converts a camera clock time into an aware UTC datetime.
