@@ -235,14 +235,12 @@ def test_snow_configuration_has_no_ice_parameter():
     config = InversionConfig.from_yaml("data/inversion/snow_lut.yaml")
     assert set(config.grid) == {'rds', 'black_carbon', 'dust'}
     assert config.fixed_params['direct'] == 1
-    assert 'nir_green' not in config.inversion_bands
 
 
 def test_inversion_config_of_repository():
-    """The repository configuration excludes nir_green and fixes the direct beam."""
+    """The repository configuration fixes the direct beam."""
     config = InversionConfig.from_yaml("data/inversion/ice_lut.yaml")
 
-    assert 'nir_green' not in config.inversion_bands
     assert config.fixed_params['direct'] == 1
     assert 'solzen' not in config.grid
     assert len(parameter_grid(config.grid)['rds']) == 30 * 5 * 15 * 10
@@ -301,7 +299,7 @@ def test_lut_inversion_skips_invalid_pixels(two_band_lut):
 
 
 def test_lut_inversion_ignores_excluded_band(two_band_lut):
-    """A band left out of the inversion (like nir_green) neither drives nor masks the match."""
+    """A band left out of the inversion neither drives nor masks the match."""
     row = 12
     albedo = {'vis': np.array([two_band_lut.band_albedo['vis'][row]]), 'nir': np.array([np.nan])}
 

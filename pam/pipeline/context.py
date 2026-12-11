@@ -50,6 +50,7 @@ class SiteContext:
     anisotropy_model: object       # AnisotropyModel
     forward_model: object          # SpectralAlbedoModel
     inversion: InversionConfig
+    inversion_bands: list          # Names of the bands used in the inversion
     surface: Surface               # Surface class of all pixels
 
 
@@ -83,6 +84,10 @@ def prepare_site_context(config):
     # All products follow the wavelength order, whatever the order of the camera configs
     bands = dict(sorted(bands.items(), key=lambda item: item[1].wavelength))
     inversion = InversionConfig.from_yaml(config.inversion)
+    inversion_bands = list(config.inversion_bands or bands)
+    unknown = sorted(set(inversion_bands) - set(bands))
+    if unknown:
+        raise ValueError(f"inversion_bands: unknown bands {unknown}, cameras have {list(bands)}.")
 
     return SiteContext(
         config=config,
@@ -100,5 +105,6 @@ def prepare_site_context(config):
         anisotropy_model=Ren2021Model(load_ren2021_coefficients(config.anisotropy_coefficients)),
         forward_model=BioSNICAREmulator.from_file(config.emulator, inversion.fixed_params),
         inversion=inversion,
+        inversion_bands=inversion_bands,
         surface=Surface[config.surface.upper()],
     )

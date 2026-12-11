@@ -95,7 +95,7 @@ true_bba = (np.sum(np.interp(irr_wavelengths, wavelengths, true_spectrum) * e_gl
             / e_global.sum())
 results, bba = {}, {}
 for surface, lut in luts.items():
-    results[surface] = LUTInversion(lut, configs[surface].inversion_bands).invert(observed)
+    results[surface] = LUTInversion(lut, list(rsr)).invert(observed)
     bba[surface] = broadband_albedo(models[surface], lut, results[surface], irr_wavelengths,
                                     e_global)[0, 0]
     print(f"As {surface:4s}: channel RMSE {results[surface].rmse[0, 0]:.4f}, "

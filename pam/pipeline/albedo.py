@@ -97,7 +97,7 @@ def process_stack(context, stack, time_utc):
     model = context.forward_model
     lut = build_image_lut(model, context.inversion, context.rsr, sun.zenith,
                           resample_irradiance(flat_wl, flat_irradiance, model.wavelengths))
-    inversion = LUTInversion(lut, context.inversion.inversion_bands).invert(spectral)
+    inversion = LUTInversion(lut, context.inversion_bands).invert(spectral)
 
     # Broadband albedo (Eq. 2.4): per-pixel topographic irradiance or flat-terrain spectrum
     if context.config.irradiance_mode == "pixel":

@@ -94,10 +94,10 @@ observed = {name: np.array([[value[0] + rng.normal(0.0, 0.003)]])
 # %%
 # Inversion
 # ---------
-# Nearest neighbour in the table, using the configured bands (without nir_green).
+# Nearest neighbour in the table, using the six camera channels.
 from pam.inversion.retrieval import LUTInversion
 
-result = LUTInversion(lut, config.inversion_bands).invert(observed)
+result = LUTInversion(lut, list(rsr)).invert(observed)
 
 for name in ('rds', 'rho', 'black_carbon', 'dust'):
     print(f"{name:13s} true {truth[name]:8.1f}   retrieved {result.params[name][0, 0]:8.1f}")
@@ -143,7 +143,7 @@ row = result.lut_index[0, 0]
 plot_fitted_spectrum(
     model.wavelengths, fitted_spectrum, band_positions,
     observed={name: observed[name][0, 0] for name in observed},
-    modelled={name: lut.band_albedo[name][row] for name in config.inversion_bands},
+    modelled={name: lut.band_albedo[name][row] for name in result.bands},
     reference_spectrum=true_spectrum,
     title=f"Retrieved ice state (BBA = {bba[0, 0]:.3f}, RMSE = {result.rmse[0, 0]:.4f})",
 )

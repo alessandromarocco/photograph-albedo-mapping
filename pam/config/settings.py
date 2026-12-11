@@ -294,10 +294,9 @@ class AtmosphereConfig:
 
 @dataclass
 class InversionConfig:
-    """Configuration of the spectral inversion: LUT parameter grid and bands used."""
+    """Configuration of the spectral inversion: LUT parameter grid."""
     grid: Dict[str, list]          # Parameter name -> [min, max, number of values]
     fixed_params: Dict[str, float] = field(default_factory=dict)
-    inversion_bands: list = field(default_factory=list)
 
     @classmethod
     def from_yaml(cls, path):
@@ -327,6 +326,7 @@ class ProcessingConfig:
     emulator: Path                   # BioSNICAR emulator .npz
     irradiance_mode: str = "pixel"   # BBA irradiance: 'pixel' (topographic) or 'flat'
     surface: str = "ice"             # Surface class of all pixels: 'ice' or 'snow'
+    inversion_bands: Optional[list] = None   # Bands used in the inversion (default: all)
 
     @classmethod
     def from_yaml(cls, path):
