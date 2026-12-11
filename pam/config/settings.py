@@ -171,8 +171,6 @@ class CameraConfig:
 
     `serial` and `exposure_setting` are those of the calibration: `pam.pipeline.georeference`
     checks them against the EXIF of every photograph.
-
-    The former single-file format (everything in one YAML) is still read; it has no such check.
     """
     camera_id: str
     obscoords: np.ndarray #Is needed for both Georeferencing or Albedo papping
@@ -199,30 +197,15 @@ class CameraConfig:
     def from_yaml(cls, path):
         data = _read_yaml(path)
 
-        if 'instrument' in data:
-            return cls._from_installation(data, path)
-
-        # Convert coordinates to numpy arrays safely ONLY if they were provided
-        if 'obscoords' in data:
-            data['obscoords'] = np.array(data['obscoords'], dtype=np.double)
-        if 'tgtcoords' in data:
-            data['tgtcoords'] = np.array(data['tgtcoords'], dtype=np.double)
-        
-        # Parse the nested band dictionaries into BandConfig objects ONLY if they exist
-        parsed_bands = {}
-        for band_name, band_data in data.get('bands', {}).items():
-            parsed_bands[band_name] = BandConfig(**band_data)
-        data['bands'] = parsed_bands
-
-        # The RSR file path is relative to the configuration file
-        if data.get('rsr_file'):
-            data['rsr_file'] = str(_resolve(data['rsr_file'], Path(path).parent))
-
-        return cls(**data)
+        return cls._from_installation(data, path)
 
     @classmethod
     def _from_installation(cls, data, path):
         """Assembles an installation with its instrument and its calibration."""
+        if 'instrument' not in data:
+            raise ValueError(f"{path}: not a camera installation file (no 'instrument'). The "
+                             "single-file camera configuration (camsettings) is no longer read: "
+                             "see pam/data/templates/.")
         _check_keys(data, INSTALLATION_KEYS, ('calibration', 'glass_transmittance'), path)
         _check_keys(data['pose'], POSE_KEYS, (), f"{path}, pose")
 

@@ -8,23 +8,24 @@ albedo that must be corrected to obtain the spectral albedo. This example shows 
 correction term f̃ of Ren et al. (2021), ``alpha = alpha_Lamb - f̃``, as a function of the
 viewing direction, and its map over the Zongo glacier tongue.
 
-The polar diagrams need no data. The map requires the site DEM in the workspace folder:
-``input/dem.tif``.
+The polar diagrams need no data. The map requires the Zongo example dataset (DEM and VIS
+camera installation).
 """
 
 # %%
 # Data location
 # -------------
-# Coefficients are generic data of ``pam`` (``pam.data``). Site data come from a
-# ``pam_workspace`` folder next to the repository, or from the ``PAM_WORKSPACE``
-# environment variable.
+# Coefficients are generic data of ``pam`` (``pam.data``).
+# The Zongo example dataset is the folder given by the ``PAM_ZONGO_DATA`` environment
+# variable (by default ``pam_workspace/dataset`` next to the repository).
 import os
 from pathlib import Path
 
 import pam.data
 
 REPO_DIR = Path(pam.__file__).resolve().parents[1]
-WORKSPACE_DIR = Path(os.environ.get("PAM_WORKSPACE", REPO_DIR.parent / "pam_workspace"))
+DATA_DIR = Path(os.environ.get("PAM_ZONGO_DATA", REPO_DIR.parent / "pam_workspace" / "dataset"))
+SITE_DIR = DATA_DIR / "sites" / "zongo"
 
 # %%
 # The Ren et al. (2021) model
@@ -82,8 +83,8 @@ from pam.geometry.topography import compute_slope_aspect
 from pam.radiometry.anisotropy import make_observation_geometry
 from pam.visualization.terrain import plot_raster
 
-dem = DEM.load_tiff(str(WORKSPACE_DIR / "input" / "dem.tif"))
-camera = Camera(CameraConfig.from_yaml(REPO_DIR / "data" / "camsettings_vis.yaml"))
+dem = DEM.load_tiff(str(SITE_DIR / "dem.tif"))
+camera = Camera(CameraConfig.from_yaml(SITE_DIR / "installations" / "vis_2023.yaml"))
 
 x_center, y_center = dem.get_center_coordinates()
 lon, lat = dem.convert_coordinates_to_lon_lat(x_center, y_center)

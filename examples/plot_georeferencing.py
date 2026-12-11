@@ -5,39 +5,38 @@ Georeferencing a pair of photographs
 Projects the DEM into a VIS and a NIR photograph (monoplotting, Corripio 2004), then
 projects the photographs back onto the DEM grid to build a georeferenced multi-band stack.
 
-Requires the site data in the workspace folder: ``input/dem.tif`` and the RAW
-photographs ``input/raw_photos/VIS/IMG_1923.CR2`` and ``input/raw_photos/NIR/IMG_2998.CR2``.
+Requires the Zongo example dataset (DEM, camera installations and the two example photographs).
 """
 
 # %%
 # Data location
 # -------------
-# Camera configurations come from the repository's ``data/`` folder. Site data come from
-# a ``pam_workspace`` folder next to the repository, or from the ``PAM_WORKSPACE``
-# environment variable.
+# The Zongo example dataset is the folder given by the ``PAM_ZONGO_DATA`` environment
+# variable (by default ``pam_workspace/dataset`` next to the repository).
 import os
 from pathlib import Path
 
 import pam
 
 REPO_DIR = Path(pam.__file__).resolve().parents[1]
-WORKSPACE_DIR = Path(os.environ.get("PAM_WORKSPACE", REPO_DIR.parent / "pam_workspace"))
+DATA_DIR = Path(os.environ.get("PAM_ZONGO_DATA", REPO_DIR.parent / "pam_workspace" / "dataset"))
+SITE_DIR = DATA_DIR / "sites" / "zongo"
 
-DEM_FILE = WORKSPACE_DIR / "input" / "dem.tif"
-VIS_RAW_FILE = WORKSPACE_DIR / "input" / "raw_photos" / "VIS" / "IMG_1923.CR2"
-NIR_RAW_FILE = WORKSPACE_DIR / "input" / "raw_photos" / "NIR" / "IMG_2998.CR2"
+DEM_FILE = SITE_DIR / "dem.tif"
+VIS_RAW_FILE = SITE_DIR / "photos" / "vis" / "IMG_1923.CR2"
+NIR_RAW_FILE = SITE_DIR / "photos" / "nir" / "IMG_2998.CR2"
 
 # %%
 # Camera configurations and DEM
 # -----------------------------
-# Each configuration holds the camera pose (position, target, roll), the sensor geometry
-# and the spectral bands.
+# Each camera installation gives its pose (position, target, roll) and focal length, and
+# names its camera body (sensor, spectral bands) and calibration.
 from pam.config.settings import CameraConfig
 from pam.core.raster import DEM
 from pam.visualization.terrain import plot_dem
 
-config_vis = CameraConfig.from_yaml(REPO_DIR / "data" / "camsettings_vis.yaml")
-config_nir = CameraConfig.from_yaml(REPO_DIR / "data" / "camsettings_nir.yaml")
+config_vis = CameraConfig.from_yaml(SITE_DIR / "installations" / "vis_2023.yaml")
+config_nir = CameraConfig.from_yaml(SITE_DIR / "installations" / "nir_2023.yaml")
 
 dem = DEM.load_tiff(str(DEM_FILE))
 plot_dem(dem, contour=True)

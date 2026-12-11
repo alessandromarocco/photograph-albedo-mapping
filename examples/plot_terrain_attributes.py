@@ -6,23 +6,24 @@ Computes the slope, aspect and sky-view factor of the DEM. These attributes driv
 topographic correction of the incident irradiance (direct beam on a tilted surface and
 obstruction of the diffuse sky radiation).
 
-Requires the site DEM in the workspace folder: ``input/dem.tif``.
+Requires the DEM of the Zongo example dataset.
 """
 
 # %%
 # Data location
 # -------------
-# Site data come from a ``pam_workspace`` folder next to the repository, or from the
-# ``PAM_WORKSPACE`` environment variable.
+# The Zongo example dataset is the folder given by the ``PAM_ZONGO_DATA`` environment
+# variable (by default ``pam_workspace/dataset`` next to the repository).
 import os
 from pathlib import Path
 
 import pam
 
 REPO_DIR = Path(pam.__file__).resolve().parents[1]
-WORKSPACE_DIR = Path(os.environ.get("PAM_WORKSPACE", REPO_DIR.parent / "pam_workspace"))
+DATA_DIR = Path(os.environ.get("PAM_ZONGO_DATA", REPO_DIR.parent / "pam_workspace" / "dataset"))
+SITE_DIR = DATA_DIR / "sites" / "zongo"
 
-DEM_FILE = WORKSPACE_DIR / "input" / "dem.tif"
+DEM_FILE = SITE_DIR / "dem.tif"
 
 # %%
 # DEM

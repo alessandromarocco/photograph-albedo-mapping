@@ -7,8 +7,8 @@ with its own BioSNICAR emulator and parameter grid: the optical parameter is the
 snow grains instead of that of the air bubbles in ice.
 
 This example inverts a synthetic camera observation of snow at Zongo, under a clear sky, then
-shows what happens when the surface type is wrong. It requires SBDART; the BioSNICAR
-emulators come with the repository.
+shows what happens when the surface type is wrong. It requires SBDART and the camera files and
+atmosphere of the Zongo example dataset; the BioSNICAR emulators come with ``pam``.
 
 .. note::
    The generic emulators of ``pam/data/inversion/emulators/`` cover wide parameter ranges. To process your own
@@ -18,8 +18,10 @@ emulators come with the repository.
 # %%
 # Emulators, parameter grids and camera channels
 # ----------------------------------------------
-# LUT grids and emulators are generic data of ``pam`` (``pam.data``); camera
-# configurations come from the repository's ``data/`` folder.
+# LUT grids and emulators are generic data of ``pam`` (``pam.data``).
+# The Zongo example dataset is the folder given by the ``PAM_ZONGO_DATA`` environment
+# variable (by default ``pam_workspace/dataset`` next to the repository).
+import os
 from pathlib import Path
 
 import pam.data
@@ -28,6 +30,8 @@ from pam.inversion.forward import BioSNICAREmulator
 from pam.radiometry.calibration import load_rsr
 
 REPO_DIR = Path(pam.__file__).resolve().parents[1]
+DATA_DIR = Path(os.environ.get("PAM_ZONGO_DATA", REPO_DIR.parent / "pam_workspace" / "dataset"))
+SITE_DIR = DATA_DIR / "sites" / "zongo"
 INVERSION_DIR = pam.data.path("inversion")
 
 configs, models = {}, {}
@@ -39,7 +43,7 @@ for surface, emulator in (("snow", "snow_generic"), ("ice", "glacier_ice_generic
 
 rsr = {}
 for camera in ("vis", "nir"):
-    camera_config = CameraConfig.from_yaml(REPO_DIR / "data" / f"camsettings_{camera}.yaml")
+    camera_config = CameraConfig.from_yaml(SITE_DIR / "installations" / f"{camera}_2023.yaml")
     rsr.update(load_rsr(camera_config.rsr_file, camera_config.bands))
 
 # %%
@@ -59,7 +63,7 @@ LAT, LON, ELEVATION = -16.27, -68.14, 5100.0
 time_utc = datetime(2023, 6, 21, 16, 34, tzinfo=timezone.utc)
 sun = solar_position(time_utc, LAT, LON)
 
-atmosphere = AtmosphereConfig.from_yaml(REPO_DIR / "data" / "atmsettings.yml")
+atmosphere = AtmosphereConfig.from_yaml(SITE_DIR / "atmosphere.yml")
 irr_wavelengths, e_dir, e_dif = SBDARTModel(atmosphere).spectrum(ELEVATION, time_utc, LAT, LON)
 e_global = e_dir + e_dif
 

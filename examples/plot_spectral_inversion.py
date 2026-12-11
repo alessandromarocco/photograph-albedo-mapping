@@ -8,7 +8,8 @@ spectra, integrated over the camera spectral responses, is searched for the clos
 irradiance to obtain the broadband albedo (BBA, report Eq. 2.4).
 
 This example inverts a synthetic camera observation of glacier ice at Zongo, under a clear
-sky. It requires SBDART; the BioSNICAR emulator comes with the repository.
+sky. It requires SBDART and the camera files and atmosphere of the Zongo example dataset; the
+BioSNICAR emulator comes with ``pam``.
 
 .. note::
    The generic emulators of ``pam/data/inversion/emulators/`` cover wide parameter ranges. To process your own
@@ -18,13 +19,17 @@ sky. It requires SBDART; the BioSNICAR emulator comes with the repository.
 # %%
 # Data location
 # -------------
-# LUT grid and emulator are generic data of ``pam`` (``pam.data``); camera
-# configurations come from the repository's ``data/`` folder.
+# LUT grid and emulator are generic data of ``pam`` (``pam.data``).
+# The Zongo example dataset is the folder given by the ``PAM_ZONGO_DATA`` environment
+# variable (by default ``pam_workspace/dataset`` next to the repository).
+import os
 from pathlib import Path
 
 import pam.data
 
 REPO_DIR = Path(pam.__file__).resolve().parents[1]
+DATA_DIR = Path(os.environ.get("PAM_ZONGO_DATA", REPO_DIR.parent / "pam_workspace" / "dataset"))
+SITE_DIR = DATA_DIR / "sites" / "zongo"
 INVERSION_DIR = pam.data.path("inversion")
 EMULATOR_FILE = INVERSION_DIR / "emulators" / "glacier_ice_generic.npz"
 
@@ -41,7 +46,7 @@ print("Free parameters:", model.parameter_names)
 
 rsr = {}
 for camera in ("vis", "nir"):
-    camera_config = CameraConfig.from_yaml(REPO_DIR / "data" / f"camsettings_{camera}.yaml")
+    camera_config = CameraConfig.from_yaml(SITE_DIR / "installations" / f"{camera}_2023.yaml")
     rsr.update(load_rsr(camera_config.rsr_file, camera_config.bands))
 
 # %%
@@ -62,7 +67,7 @@ time_utc = datetime(2023, 6, 21, 16, 34, tzinfo=timezone.utc)
 sun = solar_position(time_utc, LAT, LON)
 print(f"Solar zenith: {sun.zenith:.1f}°")
 
-atmosphere = AtmosphereConfig.from_yaml(REPO_DIR / "data" / "atmsettings.yml")
+atmosphere = AtmosphereConfig.from_yaml(SITE_DIR / "atmosphere.yml")
 irr_wavelengths, e_dir, e_dif = SBDARTModel(atmosphere).spectrum(ELEVATION, time_utc, LAT, LON)
 e_global = e_dir + e_dif
 
