@@ -196,7 +196,8 @@ def fit_camera_pose(config, dem, gcps, image_shape, free=POSE_PARAMETERS):
 
 def save_pose(fit, filename, gcps=None):
     """
-    Writes a fitted pose as YAML, ready to be copied into the camera configuration.
+    Writes a fitted pose as YAML: `obscoords`, `tgtcoords` and `roll` are ready to be copied
+    into the `pose` block of the camera installation file.
 
     Args:
         fit (PoseFit): Pose fit.

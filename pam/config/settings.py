@@ -30,13 +30,16 @@ class BandConfig:
     `transmitivity` is the transmittance (0 to 1) of the protective glass in front of the camera
     on site, 1.0 without glass. It depends on the installation, not on the calibration, which
     is made without glass.
+
+    A band without calibration (min_val, max_val, gain, offset left to None) can be
+    georeferenced but not converted into radiance.
     """
     wavelength: float
-    min_val: int
-    max_val: int
-    gain: float
-    offset: float
-    transmitivity: float
+    min_val: Optional[float] = None
+    max_val: Optional[float] = None
+    gain: Optional[float] = None
+    offset: Optional[float] = None
+    transmitivity: float = 1.0
     raw_channel: Optional[str] = None
 
     def __post_init__(self):
@@ -50,9 +53,104 @@ class BandConfig:
         new_instance = replace(self, **kwargs)
         self.__dict__.update(new_instance.__dict__)
 
+
+def _load_yaml(path, required, optional=()):
+    """Loads a YAML mapping and checks its keys."""
+    with open(path, 'r') as stream:
+        data = yaml.safe_load(stream)
+    if not isinstance(data, dict):
+        raise ValueError(f"{path}: not a YAML mapping.")
+    _check_keys(data, required, optional, path)
+    return data
+
+
+def _check_keys(data, required, optional, where):
+    missing = [key for key in required if data.get(key) is None]
+    unknown = [key for key in data if key not in (*required, *optional)]
+    if missing or unknown:
+        raise ValueError(f"{where}: missing keys {missing}, unknown keys {unknown}.")
+
+
+@dataclass
+class InstrumentConfig:
+    """
+    A camera body: what follows it from site to site (sensor, spectral response, bands).
+
+    The spectral response and the calibrations are measured on one body, identified by its
+    serial number (EXIF). The bands have no calibration here: it depends on the exposure
+    setting (`RadiometricCalibration`).
+    """
+    model: str
+    fwidth: float                    # Sensor width (m)
+    fheight: float                   # Sensor height (m)
+    rsr_file: str                    # RSR CSV, relative to the instrument file
+    bands: Dict[str, BandConfig]     # Band name -> raw_channel and wavelength
+    serial: Optional[str] = None     # Body serial number, as in the EXIF
+
+    @classmethod
+    def from_yaml(cls, path):
+        data = _load_yaml(path, required=('model', 'fwidth', 'fheight', 'rsr_file', 'bands'),
+                          optional=('serial',))
+        for name, band in data['bands'].items():
+            _check_keys(band, ('raw_channel', 'wavelength'), (), f"{path}, band {name}")
+        data['bands'] = {name: BandConfig(**band) for name, band in data['bands'].items()}
+        data['rsr_file'] = str(_resolve(data['rsr_file'], Path(path).parent))
+        if data.get('serial') is not None:
+            data['serial'] = str(data['serial'])
+        return cls(**data)
+
+
+@dataclass
+class RadiometricCalibration:
+    """
+    Radiometric calibration of one camera body at one exposure setting (report Eq. 4.5).
+
+    The file is the one written by `pam_spectralon`, used as it is: a `metadata` block
+    (provenance) and, per band, `gain`, `offset`, `min_val` and `max_val`.
+    """
+    bands: Dict[str, Dict[str, float]]       # Band name -> gain, offset, min_val, max_val
+    camera_serial: Optional[str] = None
+    exposure_setting: Optional[str] = None   # e.g. 'ISO 200, 1/640 s, f/8, 24 mm'
+
+    KEYS = ('gain', 'offset', 'min_val', 'max_val')
+
+    @classmethod
+    def from_yaml(cls, path):
+        data = _load_yaml(path, required=('metadata', 'bands'))
+        serial, setting = (data['metadata'].get(key) for key in ('camera_serial',
+                                                                 'exposure_setting'))
+        if setting is None:
+            raise ValueError(f"{path}: no exposure_setting in the metadata.")
+        bands = {}
+        for name, band in data['bands'].items():
+            # The fit statistics of the file (r2, rmse...) are not used
+            values = {key: band.get(key) for key in cls.KEYS}
+            _check_keys(values, cls.KEYS, (), f"{path}, band {name}")
+            bands[name] = values
+        return cls(bands, None if serial is None else str(serial), setting)
+
+
+INSTALLATION_KEYS = ('camera_id', 'instrument', 'utc_offset', 'focallength', 'pose')
+POSE_KEYS = ('obscoords', 'tgtcoords', 'roll')
+
+
 @dataclass
 class CameraConfig:
-    """Unified configuration for a camera's physical and spectral properties."""
+    """
+    Complete configuration of a camera on a site.
+
+    `from_yaml` reads an **installation** file: one camera on one site, as long as nothing
+    changes (body, pose, exposure setting, clock). It names the two other files:
+
+    - `instrument`: the camera body (`InstrumentConfig`);
+    - `calibration` (optional, not needed for georeferencing): the radiometric calibration of
+      this body at the exposure setting used on site (`RadiometricCalibration`).
+
+    `serial` and `exposure_setting` are those of the calibration: `pam.pipeline.georeference`
+    checks them against the EXIF of every photograph.
+
+    The former single-file format (everything in one YAML) is still read; it has no such check.
+    """
     camera_id: str
     obscoords: np.ndarray #Is needed for both Georeferencing or Albedo papping
 
@@ -70,11 +168,18 @@ class CameraConfig:
     rsr_file: Optional[str] = None
     bands: Dict[str, BandConfig] = field(default_factory=dict)
 
+    # Expected in the EXIF of the photographs (None: not checked)
+    serial: Optional[str] = None
+    exposure_setting: Optional[str] = None
+
     @classmethod
     def from_yaml(cls, path):
         with open(path, 'r') as stream:
             data = yaml.safe_load(stream)
-            
+
+        if 'instrument' in data:
+            return cls._from_installation(data, path)
+
         # Convert coordinates to numpy arrays safely ONLY if they were provided
         if 'obscoords' in data:
             data['obscoords'] = np.array(data['obscoords'], dtype=np.double)
@@ -92,6 +197,55 @@ class CameraConfig:
             data['rsr_file'] = str(_resolve(data['rsr_file'], Path(path).parent))
 
         return cls(**data)
+
+    @classmethod
+    def _from_installation(cls, data, path):
+        """Assembles an installation with its instrument and its calibration."""
+        _check_keys(data, INSTALLATION_KEYS, ('calibration', 'glass_transmittance'), path)
+        _check_keys(data['pose'], POSE_KEYS, (), f"{path}, pose")
+
+        base_dir = Path(path).parent
+        instrument = InstrumentConfig.from_yaml(_resolve(data['instrument'], base_dir))
+        bands, exposure_setting = instrument.bands, None
+
+        if data.get('calibration') is not None:
+            calibration = RadiometricCalibration.from_yaml(
+                _resolve(data['calibration'], base_dir))
+            if calibration.camera_serial != instrument.serial:
+                raise ValueError(f"{path}: the calibration is for body "
+                                 f"{calibration.camera_serial}, not {instrument.serial}.")
+            if set(calibration.bands) != set(bands):
+                raise ValueError(f"{path}: calibrated bands {sorted(calibration.bands)}, "
+                                 f"instrument bands {sorted(bands)}.")
+            # Required: a forgotten glass would silently lower the albedo
+            glass = data.get('glass_transmittance')
+            if glass is None:
+                raise ValueError(f"{path}: glass_transmittance is missing (1.0 without glass).")
+            if not isinstance(glass, dict):
+                glass = dict.fromkeys(bands, glass)
+            _check_keys(glass, tuple(bands), (), f"{path}, glass_transmittance")
+            if not all(0 < value <= 1 for value in glass.values()):
+                raise ValueError(f"{path}: glass_transmittance must be in ]0, 1], got {glass}.")
+
+            bands = {name: replace(band, transmitivity=glass[name], **calibration.bands[name])
+                     for name, band in bands.items()}
+            exposure_setting = calibration.exposure_setting
+
+        pose = data['pose']
+        return cls(
+            camera_id=data['camera_id'],
+            obscoords=np.array(pose['obscoords'], dtype=np.double),
+            utc_offset=data['utc_offset'],
+            tgtcoords=np.array(pose['tgtcoords'], dtype=np.double),
+            roll=pose['roll'],
+            focallength=data['focallength'],
+            fwidth=instrument.fwidth,
+            fheight=instrument.fheight,
+            rsr_file=instrument.rsr_file,
+            bands=bands,
+            serial=instrument.serial,
+            exposure_setting=exposure_setting,
+        )
 
     def update(self, **kwargs):
         """Updates specific attributes of the camera configuration in-place."""
@@ -166,7 +320,7 @@ class ProcessingConfig:
     repository; instrument and model configurations can point to the repository's data/.
     """
     dem: Path                        # DEM GeoTIFF
-    cameras: Dict[str, Path]         # Camera name ('vis', 'nir') -> CameraConfig YAML
+    cameras: Dict[str, Path]         # Camera name ('vis', 'nir') -> installation YAML (CameraConfig)
     atmosphere: Path                 # AtmosphereConfig YAML (SBDART)
     anisotropy_coefficients: Path    # Ren et al. (2021) coefficient CSV
     inversion: Path                  # InversionConfig YAML

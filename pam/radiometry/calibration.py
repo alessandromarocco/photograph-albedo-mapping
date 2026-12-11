@@ -92,6 +92,10 @@ def dn_to_radiance(dn, band):
     Returns:
         numpy.ndarray: Radiance (W m-2 sr-1 µm-1), NaN outside the valid DN range.
     """
+    if None in (band.gain, band.offset, band.min_val, band.max_val):
+        raise ValueError("The band has no radiometric calibration (gain, offset, min_val, "
+                         "max_val): give a `calibration` file in the camera installation.")
+
     dn = np.asarray(dn, dtype=float)
     radiance = band.gain * dn - band.offset
 
