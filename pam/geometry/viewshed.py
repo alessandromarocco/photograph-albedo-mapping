@@ -13,6 +13,9 @@ def compute_viewshed(dem, cam, height=None):
     """
     Computes the viewshed for a given DEM and Camera.
 
+    The viewshed is computed in memory: nothing is written next to the DEM, whose folder may
+    be read-only (shared or downloaded dataset).
+
     Args:
         dem (DEM): Digital Elevation Model object.
         cam (Camera): Camera object
@@ -39,8 +42,8 @@ def compute_viewshed(dem, cam, height=None):
     
     ds = gdal.ViewshedGenerate(
             src_ds.GetRasterBand(1),
-            "GTiff",
-            dem.filepath[:-4] + "_viewshed.tif",
+            "MEM",
+            "",
             [],
             cam.coords[0],
             cam.coords[1],
