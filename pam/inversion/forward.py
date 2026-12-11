@@ -42,11 +42,17 @@ class BioSNICAREmulator:
     """
     Spectral albedo from a BioSNICAR emulator.
 
-    Parameters not varied by the caller are fixed once (e.g. no algae, direct beam).
+    Parameters not varied by the caller are fixed once (e.g. no algae, direct beam). A fixed
+    parameter is either an emulator input, held constant here, or a parameter the emulator
+    was trained with at a constant value (BioSNICAR metadata `fixed_overrides`, e.g. `direct`
+    in an emulator built for direct light only). The latter is checked, not passed: a
+    different value is refused, since the emulator cannot represent it. The same
+    configuration thus works with emulators that take a parameter as input or have it built in.
 
     Attributes:
         emulator (biosnicar.emulator.Emulator): The loaded emulator.
-        fixed_params (dict): Emulator parameters held constant.
+        fixed_params (dict): Parameters held constant, as given (inputs and built-in).
+        built_in_params (dict): Parameters fixed when the emulator was trained.
     """
 
     wavelengths = BIOSNICAR_WAVELENGTHS
@@ -54,11 +60,28 @@ class BioSNICAREmulator:
     def __init__(self, emulator, fixed_params=None):
         self.emulator = emulator
         self.fixed_params = dict(fixed_params or {})
+        self.built_in_params = dict(getattr(emulator, "_metadata", {}).get("fixed_overrides", {}))
 
-        unknown = set(self.fixed_params) - set(emulator.param_names)
+        inputs = set(emulator.param_names)
+        unknown = set(self.fixed_params) - inputs - set(self.built_in_params)
         if unknown:
             raise ValueError(f"Unknown emulator parameters: {sorted(unknown)}. "
-                             f"Emulator parameters: {emulator.param_names}")
+                             f"Emulator parameters: {emulator.param_names}, built in: "
+                             f"{self.built_in_params}")
+
+        conflicts = {name: (value, self.built_in_params[name])
+                     for name, value in self.fixed_params.items()
+                     if name not in inputs and name in self.built_in_params
+                     and not np.isclose(float(value), float(self.built_in_params[name]))}
+        if conflicts:
+            raise ValueError("Fixed parameters differ from the values the emulator was trained "
+                             "with (given, built in): " + ", ".join(
+                                 f"{name}={given} vs {built}"
+                                 for name, (given, built) in conflicts.items()))
+
+        # Values passed to the emulator network
+        self._fixed_inputs = {name: value for name, value in self.fixed_params.items()
+                              if name in inputs}
 
     @classmethod
     def from_file(cls, npz_file, fixed_params=None):
@@ -87,7 +110,7 @@ class BioSNICAREmulator:
         if missing:
             raise ValueError(f"Missing parameters: {sorted(missing)}")
 
-        values = {**self.fixed_params, **params}
+        values = {**self._fixed_inputs, **params}
         columns = np.broadcast_arrays(*(np.atleast_1d(np.asarray(values[name], dtype=float))
                                         for name in self.emulator.param_names))
         points = np.column_stack(columns)

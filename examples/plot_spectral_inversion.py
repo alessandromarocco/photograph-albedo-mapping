@@ -7,24 +7,25 @@ spectra, integrated over the camera spectral responses, is searched for the clos
 (report §4.7). The full spectrum of the match is then integrated over the incident solar
 irradiance to obtain the broadband albedo (BBA, report Eq. 2.4).
 
-This example inverts a synthetic camera observation of glacier ice at Zongo. It requires a
-BioSNICAR emulator in the workspace folder (``input/biosnicar_emulators/``) and SBDART.
+This example inverts a synthetic camera observation of glacier ice at Zongo, under a clear
+sky. It requires SBDART; the BioSNICAR emulator comes with the repository.
+
+.. note::
+   The generic emulators of ``data/inversion/emulators/`` cover wide parameter ranges. To process your own
+   data, build an emulator suited to your site with the ``pam_emulator`` project.
 """
 
 # %%
 # Data location
 # -------------
-# Configurations come from the repository's ``data/`` folder; the emulator from a
-# ``pam_workspace`` folder next to the repository, or from the ``PAM_WORKSPACE``
-# environment variable.
-import os
+# Configurations and emulator come from the repository's ``data/`` folder.
 from pathlib import Path
 
 import pam
 
 REPO_DIR = Path(pam.__file__).resolve().parents[1]
-WORKSPACE_DIR = Path(os.environ.get("PAM_WORKSPACE", REPO_DIR.parent / "pam_workspace"))
-EMULATOR_FILE = WORKSPACE_DIR / "input" / "biosnicar_emulators" / "glacier_ice_8_param_default.npz"
+INVERSION_DIR = REPO_DIR / "data" / "inversion"
+EMULATOR_FILE = INVERSION_DIR / "emulators" / "glacier_ice_generic.npz"
 
 # %%
 # Forward model, camera channels and parameter grid
@@ -33,7 +34,7 @@ from pam.config.settings import CameraConfig, InversionConfig
 from pam.inversion.forward import BioSNICAREmulator
 from pam.radiometry.calibration import load_rsr
 
-config = InversionConfig.from_yaml(REPO_DIR / "data" / "inversion" / "ice_lut.yaml")
+config = InversionConfig.from_yaml(INVERSION_DIR / "ice_lut.yaml")
 model = BioSNICAREmulator.from_file(EMULATOR_FILE, config.fixed_params)
 print("Free parameters:", model.parameter_names)
 

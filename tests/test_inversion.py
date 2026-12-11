@@ -73,6 +73,35 @@ def test_emulator_rejects_unknown_and_missing_parameters():
         BioSNICAREmulator(FakeEmulator()).spectra({'a': 0.5})
 
 
+class BuiltInDirectEmulator(FakeEmulator):
+    """Emulator trained for direct light only: 'direct' is no input but a built-in value."""
+    param_names = ['a', 'b', 'solzen']
+    bounds = {'a': (0.0, 1.0), 'b': (0.0, 1.0), 'solzen': (0.0, 85.0)}
+    _metadata = {'fixed_overrides': {'direct': 1, 'snow_algae': 0, 'layer_type': 1}}
+
+    def predict_batch(self, points):
+        a, b, _ = points.T
+        return a[:, None] - b[:, None] * BIOSNICAR_WAVELENGTHS[None, :]
+
+
+def test_emulator_accepts_parameters_built_in_with_the_same_value():
+    """The same configuration works whether 'direct' is an input or built into the emulator."""
+    model = BioSNICAREmulator(BuiltInDirectEmulator(), fixed_params={'direct': 1, 'snow_algae': 0})
+
+    assert model.parameter_names == ['a', 'b', 'solzen']
+    assert model.built_in_params['direct'] == 1
+    spectra = model.spectra({'a': 0.5, 'b': 0.1, 'solzen': 10.0})
+    np.testing.assert_allclose(spectra[0], 0.5 - 0.1 * BIOSNICAR_WAVELENGTHS)
+
+
+def test_emulator_refuses_a_built_in_parameter_with_another_value():
+    """An emulator trained for direct light cannot give diffuse-light spectra."""
+    with pytest.raises(ValueError, match="direct=0 vs 1"):
+        BioSNICAREmulator(BuiltInDirectEmulator(), fixed_params={'direct': 0})
+    with pytest.raises(ValueError, match="Unknown"):
+        BioSNICAREmulator(BuiltInDirectEmulator(), fixed_params={'glacier_algae': 0})
+
+
 def test_emulator_warns_outside_training_bounds(model):
     """The emulator clamps silently; the wrapper must warn (e.g. Zongo SZA below 20°)."""
     with pytest.warns(UserWarning, match="'solzen' outside the emulator training bounds"):
@@ -183,6 +212,30 @@ def test_load_legacy_lut(tmp_path):
     assert lut.params['black_carbon'][0] == 0 and lut.params['solzen'][0] == 25
     assert lut.params['bba'][0] == pytest.approx(0.55)
     assert lut.band_albedo['nir_red'][0] == pytest.approx(0.48)
+
+
+@pytest.mark.parametrize("surface, emulator", [("ice", "glacier_ice_generic"),
+                                                ("snow", "snow_generic")])
+def test_generic_emulators_cover_the_repository_grids(surface, emulator):
+    """Each emulator of the repository takes exactly the parameters of its grid, within bounds."""
+    config = InversionConfig.from_yaml(f"data/inversion/{surface}_lut.yaml")
+    model = BioSNICAREmulator.from_file(f"data/inversion/emulators/{emulator}.npz",
+                                        config.fixed_params)
+    assert set(model.parameter_names) == {*config.grid, 'solzen'}
+    for name, (low, high, _) in config.grid.items():
+        assert model.bounds[name][0] <= low and high <= model.bounds[name][1]
+
+    spectra = model.spectra({**{name: low for name, (low, _, _) in config.grid.items()},
+                             'solzen': 10.0})
+    assert np.all((spectra >= 0) & (spectra <= 1))
+
+
+def test_snow_configuration_has_no_ice_parameter():
+    """Snow grid: grain radius and impurities; the density is built into the emulator."""
+    config = InversionConfig.from_yaml("data/inversion/snow_lut.yaml")
+    assert set(config.grid) == {'rds', 'black_carbon', 'dust'}
+    assert config.fixed_params['direct'] == 1
+    assert 'nir_green' not in config.inversion_bands
 
 
 def test_inversion_config_of_repository():
