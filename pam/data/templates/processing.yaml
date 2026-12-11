@@ -1,0 +1,14 @@
+# Processing run of one site and campaign. Paths are relative to this file.
+dem: <DEM GeoTIFF>
+cameras:                       # Camera name -> installation YAML
+  vis: <installation YAML>
+  nir: <installation YAML>
+atmosphere: <atmosphere YAML>
+surface: ice                   # Surface of all pixels: ice or snow
+
+# Optional (defaults in brackets)
+# irradiance_mode: pixel       # BBA irradiance: pixel (topographic) or flat
+# inversion_bands: [...]       # Bands used in the inversion [all bands]
+# anisotropy_coefficients:     # [pam/data/anisotropy/ren2021_coefficients.csv]
+# inversion:                   # LUT grid [pam/data/inversion/<surface>_lut.yaml]
+# emulator:                    # BioSNICAR emulator [generic emulator of the surface]

@@ -1,0 +1,15 @@
+# Spectral inversion of snow albedo with a BioSNICAR emulator (report §4.7).
+
+# Parameter grid of the look-up table: name: [min, max, number of values].
+# The solar zenith angle ('solzen') is set to the exact value of each image.
+grid:
+  rds: [50, 1500, 59]           # Effective grain radius (µm)
+  black_carbon: [0, 500, 21]    # Black carbon concentration (ppb)
+  dust: [0, 50000, 21]          # Mineral dust concentration (ppb)
+
+# Emulator parameters held constant (the snow density is built into the emulator: it hardly
+# changes the albedo of a thick snowpack)
+fixed_params:
+  snow_algae: 0
+  glacier_algae: 0
+  direct: 1                     # Direct beam only

@@ -22,13 +22,14 @@ def load_rsr(rsr_file, band_names):
     Args:
         rsr_file (str or Path): CSV file with a 'wavelength' column (µm) and one column per
                                 channel, named after the band ('vis_blue') or the Bayer
-                                channel only ('blue').
+                                channel only ('blue'). Lines starting with '#' are
+                                comments.
         band_names (iterable of str): Band names to load (e.g. the keys of `CameraConfig.bands`).
 
     Returns:
         dict: Band name -> scipy interp1d function of the normalized RSR.
     """
-    rsr_df = pd.read_csv(rsr_file)
+    rsr_df = pd.read_csv(rsr_file, comment='#')
     rsr = {}
 
     for band_name in band_names:

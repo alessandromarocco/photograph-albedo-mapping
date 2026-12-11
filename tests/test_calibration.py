@@ -31,9 +31,15 @@ VIS_BANDS = ["vis_red", "vis_green", "vis_blue"]
 
 
 @pytest.fixture
-def rsr():
-    """Real VIS RSR curves of the repository."""
-    return load_rsr("data/calibration/RSR_vis.csv", VIS_BANDS)
+def rsr(tmp_path):
+    """Synthetic VIS RSR: Gaussian curves on 0.35-1.10 µm, with a comment line."""
+    wl = np.round(np.arange(0.35, 1.10001, 0.01), 2)
+    curves = {"blue": (0.46, 0.035), "green": (0.53, 0.04), "red": (0.60, 0.04)}
+    table = np.column_stack([wl] + [np.exp(-0.5 * ((wl - c) / s)**2) for c, s in curves.values()])
+    path = tmp_path / "RSR.csv"
+    path.write_text("# Synthetic RSR\nwavelength," + ",".join(curves) + "\n"
+                    + "\n".join(",".join(f"{v:.4f}" for v in row) for row in table))
+    return load_rsr(path, VIS_BANDS)
 
 
 @pytest.fixture

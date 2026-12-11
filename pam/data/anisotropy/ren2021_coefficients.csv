@@ -1,0 +1,21 @@
+# Anisotropy correction coefficients for glacier snow (scheme P1) and ice (scheme P2).
+# Ren et al. (2021), Remote Sensing 13, 1714, https://doi.org/10.3390/rs13091714, Table 4.
+# Wavelengths in nm; theta_c in radians; r/md/std: calibration and validation metrics.
+surface,central_wavelength_nm,min_wavelength_nm,max_wavelength_nm,c1,c2,c3,theta_c,calibration_r,calibration_md,calibration_std,validation_r,validation_md,validation_std,source
+ice,471,462.0,482.0,-0.00369,0.0,7e-05,0.27632,0.7,0.0119,0.045,0.72,0.0133,0.043,"Ren et al. (2021) Table 4, airborne BRDF fit"
+ice,560,520.0,600.0,-0.0292,-0.0081,0.00462,0.5236,,,0.043,,,,"Ren et al. (2021) Table 4 (*), from Greuell and De Ruyter De Wildt (1999), Landsat TM band 2"
+ice,675,665.0,684.0,-0.00054,2e-05,1e-05,0.176,0.71,0.0075,0.053,0.74,0.0099,0.051,"Ren et al. (2021) Table 4, airborne BRDF fit"
+ice,868,858.0,877.0,-0.00924,0.00033,-5e-05,0.3175,0.82,0.0051,0.06,0.85,0.0073,0.057,"Ren et al. (2021) Table 4, airborne BRDF fit"
+ice,1037,1028.0,1047.0,-0.03533,0.00297,-0.00032,0.5405,0.87,0.0003,0.08,0.89,0.0024,0.077,"Ren et al. (2021) Table 4, airborne BRDF fit"
+ice,1219,1209.0,1229.0,-0.02388,0.00656,0.00227,0.58473,0.84,-0.0127,0.117,0.85,-0.0091,0.117,"Ren et al. (2021) Table 4, airborne BRDF fit"
+ice,1271,1260.0,1281.0,-0.02081,0.00683,0.0039,0.57552,0.84,-0.0176,0.128,0.84,-0.0168,0.131,"Ren et al. (2021) Table 4, airborne BRDF fit"
+snow,339,330.0,350.0,0.00514,0.00494,0.01585,1.5708,0.91,0.0001,0.014,0.93,0.0,0.012,"Ren et al. (2021) Table 4, airborne BRDF fit"
+snow,382,370.0,390.0,0.00189,0.01029,0.02096,1.0149,0.91,0.0005,0.019,0.92,0.0005,0.018,"Ren et al. (2021) Table 4, airborne BRDF fit"
+snow,480,450.0,495.0,0.0,1e-05,2e-05,0.12131,0.76,0.0078,0.188,0.77,0.0057,0.187,"Ren et al. (2021) Table 4, airborne BRDF fit"
+snow,677,650.0,720.0,0.00083,0.00384,0.00452,0.34527,0.95,0.0013,0.034,0.95,0.001,0.033,"Ren et al. (2021) Table 4, airborne BRDF fit"
+snow,873,835.0,910.0,0.00123,0.00459,0.00521,0.34834,0.96,0.0015,0.038,0.96,0.0013,0.037,"Ren et al. (2021) Table 4, airborne BRDF fit"
+snow,1032,990.0,1075.0,0.00417,0.00709,0.00736,0.39306,0.97,0.0014,0.042,0.97,0.001,0.041,"Ren et al. (2021) Table 4, airborne BRDF fit"
+snow,1222,1184.0,1258.0,0.00663,0.01081,0.01076,0.46132,0.98,0.0021,0.051,0.98,0.0017,0.05,"Ren et al. (2021) Table 4, airborne BRDF fit"
+snow,1275,1236.0,1319.0,0.00413,0.00954,0.01018,0.46048,0.97,0.0022,0.061,0.97,0.0019,0.059,"Ren et al. (2021) Table 4, airborne BRDF fit"
+snow,1649,1600.0,1709.0,0.00798,0.01744,0.0168,0.63119,0.96,0.0083,0.156,0.96,0.0091,0.163,"Ren et al. (2021) Table 4, airborne BRDF fit"
+snow,2196,2140.0,2260.0,0.00622,0.0141,0.01314,0.55261,0.97,0.0093,0.133,0.98,0.0087,0.125,"Ren et al. (2021) Table 4, airborne BRDF fit"

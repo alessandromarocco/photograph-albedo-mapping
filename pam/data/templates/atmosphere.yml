@@ -1,0 +1,14 @@
+# SBDART clear-sky atmosphere of a site (AtmosRT settings).
+atmosphere: <standard profile>   # tropical, mid-latitude summer, mid-latitude winter,
+                                 # sub-arctic summer, sub-arctic winter or us62
+pollution: <aerosol load>        # pristine, light_pollution, moderate or severe
+angstroms_exponent: <Angstrom exponent of the aerosols>   # e.g. 1.2
+temperature: <surface temperature (°C)>
+relative_humidity: <surface relative humidity (%)>
+# Optional: ground pressure (hPa) of a single site. Without it, standard atmosphere pressure at
+# each DEM elevation.
+# pressure: 
+# Spectral range and step (µm)
+lower_limit: 0.28
+upper_limit: 2.8
+resolution: 0.01

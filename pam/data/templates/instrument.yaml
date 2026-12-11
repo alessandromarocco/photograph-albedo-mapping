@@ -1,0 +1,21 @@
+# Camera body: what follows it from site to site. One file per body (serial number).
+model: <camera model, as in the EXIF, e.g. Canon EOS 5D Mark II>
+serial: "<body serial number, as in the EXIF (MakerNote on Canon)>"
+fwidth: <sensor width (m), e.g. 0.0359>
+fheight: <sensor height (m), e.g. 0.024>
+# Relative spectral response measured on this body: CSV with a 'wavelength' column (µm) and one
+# column per band, named after the band (vis_blue) or its colour only (blue); any scale, each
+# curve is normalized by its area; lines starting with '#' are comments.
+rsr_file: <RSR CSV, relative to this file>
+# Bands, named by increasing wavelength whatever the Bayer pixel. raw_channel: Bayer pixel the
+# band is read from (red, green or blue); wavelength: channel peak (µm).
+bands:
+  vis_blue:
+    raw_channel: blue
+    wavelength: <channel peak (µm)>   # e.g. 0.46
+  vis_green:
+    raw_channel: green
+    wavelength: <channel peak (µm)>   # e.g. 0.53
+  vis_red:
+    raw_channel: red
+    wavelength: <channel peak (µm)>   # e.g. 0.60

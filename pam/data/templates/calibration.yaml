@@ -1,0 +1,24 @@
+# Radiometric calibration of one body at one exposure setting: L = gain * DN - offset, with DN the
+# linear Bayer values (black level subtracted) of the band's raw_channel and L the radiance
+# (W m-2 sr-1 µm-1) for the RSR-integrated irradiance. Written by the Spectralon calibration tool;
+# its other metadata and fit statistics are kept for provenance and not read by pam.
+metadata:
+  camera_serial: "<body serial number, as in instrument.yaml>"
+  # Must match the EXIF of the processed photographs, written as below
+  exposure_setting: <e.g. ISO 200, 1/640 s, f/8, 24 mm>
+bands:
+  vis_blue:
+    gain: <gain>
+    offset: <offset, subtracted (0 for a fit through the origin)>
+    min_val: <lowest valid DN>
+    max_val: <highest valid DN>
+  vis_green:
+    gain: <gain>
+    offset: <offset>
+    min_val: <lowest valid DN>
+    max_val: <highest valid DN>
+  vis_red:
+    gain: <gain>
+    offset: <offset>
+    min_val: <lowest valid DN>
+    max_val: <highest valid DN>

@@ -11,23 +11,24 @@ shows what happens when the surface type is wrong. It requires SBDART; the BioSN
 emulators come with the repository.
 
 .. note::
-   The generic emulators of ``data/inversion/emulators/`` cover wide parameter ranges. To process your own
+   The generic emulators of ``pam/data/inversion/emulators/`` cover wide parameter ranges. To process your own
    data, build an emulator suited to your site with the ``pam_emulator`` project.
 """
 
 # %%
 # Emulators, parameter grids and camera channels
 # ----------------------------------------------
-# Everything comes from the repository's ``data/`` folder.
+# LUT grids and emulators are generic data of ``pam`` (``pam.data``); camera
+# configurations come from the repository's ``data/`` folder.
 from pathlib import Path
 
-import pam
+import pam.data
 from pam.config.settings import CameraConfig, InversionConfig
 from pam.inversion.forward import BioSNICAREmulator
 from pam.radiometry.calibration import load_rsr
 
 REPO_DIR = Path(pam.__file__).resolve().parents[1]
-INVERSION_DIR = REPO_DIR / "data" / "inversion"
+INVERSION_DIR = pam.data.path("inversion")
 
 configs, models = {}, {}
 for surface, emulator in (("snow", "snow_generic"), ("ice", "glacier_ice_generic")):

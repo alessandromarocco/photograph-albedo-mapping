@@ -7,6 +7,8 @@ from typing import Optional, Dict
 import yaml
 import numpy as np
 
+from pam import data as pam_data
+
 
 def _resolve(path, base_dir):
     """Resolves a path relative to a base directory (absolute paths and ~ are kept)."""
@@ -54,12 +56,33 @@ class BandConfig:
         self.__dict__.update(new_instance.__dict__)
 
 
-def _load_yaml(path, required, optional=()):
-    """Loads a YAML mapping and checks its keys."""
+def _read_yaml(path):
+    """Reads a YAML mapping, refusing the `<...>` values left from a template."""
     with open(path, 'r') as stream:
         data = yaml.safe_load(stream)
     if not isinstance(data, dict):
         raise ValueError(f"{path}: not a YAML mapping.")
+    placeholders = list(_placeholders(data))
+    if placeholders:
+        raise ValueError(f"{path}: template values to replace: {', '.join(placeholders)}.")
+    return data
+
+
+def _placeholders(value, key=''):
+    """Keys of the template values ('<...>' strings) of a YAML tree."""
+    if isinstance(value, dict):
+        for name, item in value.items():
+            yield from _placeholders(item, f"{key}.{name}" if key else str(name))
+    elif isinstance(value, list):
+        for i, item in enumerate(value):
+            yield from _placeholders(item, f"{key}[{i}]")
+    elif isinstance(value, str) and value.strip().startswith('<') and value.strip().endswith('>'):
+        yield key
+
+
+def _load_yaml(path, required, optional=()):
+    """Reads a YAML mapping and checks its keys."""
+    data = _read_yaml(path)
     _check_keys(data, required, optional, path)
     return data
 
@@ -174,8 +197,7 @@ class CameraConfig:
 
     @classmethod
     def from_yaml(cls, path):
-        with open(path, 'r') as stream:
-            data = yaml.safe_load(stream)
+        data = _read_yaml(path)
 
         if 'instrument' in data:
             return cls._from_installation(data, path)
@@ -279,9 +301,7 @@ class AtmosphereConfig:
 
     @classmethod
     def from_yaml(cls, path):
-        with open(path, 'r') as stream:
-            data = yaml.safe_load(stream)
-        return cls(**data)
+        return cls(**_read_yaml(path))
     
     def update(self, **kwargs):
         """
@@ -300,9 +320,7 @@ class InversionConfig:
 
     @classmethod
     def from_yaml(cls, path):
-        with open(path, 'r') as stream:
-            data = yaml.safe_load(stream)
-        return cls(**data)
+        return cls(**_read_yaml(path))
 
     def update(self, **kwargs):
         """Updates specific attributes of the configuration in-place."""
@@ -315,35 +333,47 @@ class ProcessingConfig:
     """
     Configuration of a processing run (one site and campaign): input files and options.
 
-    Paths are relative to the configuration file. Site data (DEM) usually live outside the
-    repository; instrument and model configurations can point to the repository's data/.
+    Paths are relative to the configuration file. The DEM, the cameras and the atmosphere are
+    those of the site. The anisotropy coefficients, the LUT grid and the BioSNICAR emulator
+    default to the generic data of `pam` (`pam/data/`) for the surface; a site emulator
+    (`pam_emulator`) is advised.
     """
     dem: Path                        # DEM GeoTIFF
     cameras: Dict[str, Path]         # Camera name ('vis', 'nir') -> installation YAML (CameraConfig)
     atmosphere: Path                 # AtmosphereConfig YAML (SBDART)
-    anisotropy_coefficients: Path    # Ren et al. (2021) coefficient CSV
-    inversion: Path                  # InversionConfig YAML
-    emulator: Path                   # BioSNICAR emulator .npz
+    anisotropy_coefficients: Optional[Path] = None   # Ren et al. (2021) coefficient CSV
+    inversion: Optional[Path] = None                 # InversionConfig YAML
+    emulator: Optional[Path] = None                  # BioSNICAR emulator .npz
     irradiance_mode: str = "pixel"   # BBA irradiance: 'pixel' (topographic) or 'flat'
     surface: str = "ice"             # Surface class of all pixels: 'ice' or 'snow'
     inversion_bands: Optional[list] = None   # Bands used in the inversion (default: all)
 
+    GENERIC_EMULATORS = {"ice": "glacier_ice_generic.npz", "snow": "snow_generic.npz"}
+
+    def __post_init__(self):
+        if self.irradiance_mode not in ('pixel', 'flat'):
+            raise ValueError(f"irradiance_mode must be 'pixel' or 'flat', not '{self.irradiance_mode}'.")
+        if self.surface not in ('ice', 'snow'):
+            raise ValueError(f"surface must be 'ice' or 'snow', not '{self.surface}'.")
+        if self.anisotropy_coefficients is None:
+            self.anisotropy_coefficients = pam_data.path("anisotropy", "ren2021_coefficients.csv")
+        if self.inversion is None:
+            self.inversion = pam_data.path("inversion", f"{self.surface}_lut.yaml")
+        if self.emulator is None:
+            self.emulator = pam_data.path("inversion", "emulators",
+                                          self.GENERIC_EMULATORS[self.surface])
+
     @classmethod
     def from_yaml(cls, path):
-        with open(path, 'r') as stream:
-            data = yaml.safe_load(stream)
+        data = _read_yaml(path)
 
         base_dir = Path(path).parent
         for key in ('dem', 'atmosphere', 'anisotropy_coefficients', 'inversion', 'emulator'):
-            data[key] = _resolve(data[key], base_dir)
+            if data.get(key) is not None:
+                data[key] = _resolve(data[key], base_dir)
         data['cameras'] = {name: _resolve(p, base_dir) for name, p in data['cameras'].items()}
 
-        config = cls(**data)
-        if config.irradiance_mode not in ('pixel', 'flat'):
-            raise ValueError(f"irradiance_mode must be 'pixel' or 'flat', not '{config.irradiance_mode}'.")
-        if config.surface not in ('ice', 'snow'):
-            raise ValueError(f"surface must be 'ice' or 'snow', not '{config.surface}'.")
-        return config
+        return cls(**data)
 
 
 

@@ -15,13 +15,13 @@ The polar diagrams need no data. The map requires the site DEM in the workspace 
 # %%
 # Data location
 # -------------
-# Coefficients come from the repository's ``data/`` folder. Site data come from a
+# Coefficients are generic data of ``pam`` (``pam.data``). Site data come from a
 # ``pam_workspace`` folder next to the repository, or from the ``PAM_WORKSPACE``
 # environment variable.
 import os
 from pathlib import Path
 
-import pam
+import pam.data
 
 REPO_DIR = Path(pam.__file__).resolve().parents[1]
 WORKSPACE_DIR = Path(os.environ.get("PAM_WORKSPACE", REPO_DIR.parent / "pam_workspace"))
@@ -33,7 +33,7 @@ WORKSPACE_DIR = Path(os.environ.get("PAM_WORKSPACE", REPO_DIR.parent / "pam_work
 # snow). The VIS red channel (600 nm) uses the ice 520-600 nm band.
 from pam.radiometry.anisotropy import Ren2021Model, Surface, load_ren2021_coefficients
 
-coefficients = load_ren2021_coefficients(REPO_DIR / "data" / "anisotropy" / "ren2021_coefficients.csv")
+coefficients = load_ren2021_coefficients(pam.data.path("anisotropy", "ren2021_coefficients.csv"))
 model = Ren2021Model(coefficients)
 
 print(coefficients[coefficients['surface'] == 'ice'][

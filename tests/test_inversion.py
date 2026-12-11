@@ -10,6 +10,7 @@ import numpy as np
 from scipy.interpolate import interp1d
 
 # Local application imports
+from pam import data
 from pam.config.settings import InversionConfig
 from pam.inversion.bands import band_albedo, effective_wavelengths, resample_irradiance
 from pam.inversion.forward import BIOSNICAR_WAVELENGTHS, BioSNICAREmulator
@@ -218,8 +219,8 @@ def test_load_legacy_lut(tmp_path):
                                                 ("snow", "snow_generic")])
 def test_generic_emulators_cover_the_repository_grids(surface, emulator):
     """Each emulator of the repository takes exactly the parameters of its grid, within bounds."""
-    config = InversionConfig.from_yaml(f"data/inversion/{surface}_lut.yaml")
-    model = BioSNICAREmulator.from_file(f"data/inversion/emulators/{emulator}.npz",
+    config = InversionConfig.from_yaml(data.path("inversion", f"{surface}_lut.yaml"))
+    model = BioSNICAREmulator.from_file(data.path("inversion", "emulators", f"{emulator}.npz"),
                                         config.fixed_params)
     assert set(model.parameter_names) == {*config.grid, 'solzen'}
     for name, (low, high, _) in config.grid.items():
@@ -232,14 +233,14 @@ def test_generic_emulators_cover_the_repository_grids(surface, emulator):
 
 def test_snow_configuration_has_no_ice_parameter():
     """Snow grid: grain radius and impurities; the density is built into the emulator."""
-    config = InversionConfig.from_yaml("data/inversion/snow_lut.yaml")
+    config = InversionConfig.from_yaml(data.path("inversion", "snow_lut.yaml"))
     assert set(config.grid) == {'rds', 'black_carbon', 'dust'}
     assert config.fixed_params['direct'] == 1
 
 
 def test_inversion_config_of_repository():
     """The repository configuration fixes the direct beam."""
-    config = InversionConfig.from_yaml("data/inversion/ice_lut.yaml")
+    config = InversionConfig.from_yaml(data.path("inversion", "ice_lut.yaml"))
 
     assert config.fixed_params['direct'] == 1
     assert 'solzen' not in config.grid

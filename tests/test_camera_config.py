@@ -11,7 +11,10 @@ import pytest
 import yaml
 
 # Local application imports
-from pam.config.settings import BandConfig, CameraConfig, InstrumentConfig
+from pam import data
+from pam.config.settings import (
+    AtmosphereConfig, BandConfig, CameraConfig, InstrumentConfig, ProcessingConfig,
+    RadiometricCalibration)
 from pam.io.exif import ExposureSetting
 from pam.pipeline.georeference import check_photo
 from pam.radiometry.calibration import dn_to_radiance
@@ -117,6 +120,56 @@ def test_inconsistent_files_are_refused(files, tmp_path, change, message):
     change(files)
     with pytest.raises(ValueError, match=message):
         CameraConfig.from_yaml(write(tmp_path, files))
+
+
+# ==============================================================================
+# TEMPLATES
+# ==============================================================================
+
+@pytest.mark.parametrize("name, loader", [
+    ("instrument.yaml", InstrumentConfig.from_yaml),
+    ("calibration.yaml", RadiometricCalibration.from_yaml),
+    ("installation.yaml", CameraConfig.from_yaml),
+    ("atmosphere.yml", AtmosphereConfig.from_yaml),
+    ("processing.yaml", ProcessingConfig.from_yaml),
+])
+def test_templates_are_refused_until_filled(name, loader):
+    with pytest.raises(ValueError, match="template values to replace: .*"):
+        loader(data.path("templates", name))
+
+
+def test_filled_templates_are_valid(tmp_path):
+    """The templates have the keys the loaders expect: filled in, they assemble."""
+    def filled(name, **values):
+        text = data.path("templates", name).read_text()
+        content = yaml.safe_load(text)
+        content.update(values)
+        return content
+
+    body = tmp_path / "instruments" / "0123"
+    body.mkdir(parents=True)
+    bands = {"vis_blue": {"raw_channel": "blue", "wavelength": 0.46},
+             "vis_green": {"raw_channel": "green", "wavelength": 0.53},
+             "vis_red": {"raw_channel": "red", "wavelength": 0.60}}
+    (body / "instrument.yaml").write_text(yaml.safe_dump(filled(
+        "instrument.yaml", model="m", serial="0123", fwidth=0.036, fheight=0.024,
+        rsr_file="RSR.csv", bands=bands)))
+    calibration = {name: {"gain": 0.05, "offset": 0.0, "min_val": 1.0, "max_val": 9000.0}
+                   for name in bands}
+    (body / "calibration.yaml").write_text(yaml.safe_dump(filled(
+        "calibration.yaml", metadata={"camera_serial": "0123",
+                                      "exposure_setting": SETTING.text}, bands=calibration)))
+    installation = tmp_path / "installation.yaml"
+    installation.write_text(yaml.safe_dump(filled(
+        "installation.yaml", camera_id="vis", instrument="instruments/0123/instrument.yaml",
+        calibration="instruments/0123/calibration.yaml", utc_offset=2.0, focallength=0.024,
+        pose={"obscoords": [0, 0, 0], "tgtcoords": [0, 1, 0], "roll": 0.0},
+        glass_transmittance=1.0)))
+
+    config = CameraConfig.from_yaml(installation)
+
+    assert config.bands["vis_red"].gain == 0.05
+    assert config.exposure_setting == SETTING.text
 
 
 # ==============================================================================

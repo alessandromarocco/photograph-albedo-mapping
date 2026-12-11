@@ -38,5 +38,9 @@ Repository = "https://github.com/alessandromarocco/IGE-PhotographAlbedoMapping"
 [tool.setuptools.packages.find]
 include = ["pam*"]
 
+# Generic reference data (pam.data.path): anisotropy, LUT grids, emulators, templates
+[tool.setuptools.package-data]
+"pam.data" = ["**/*.csv", "**/*.yaml", "**/*.yml", "**/*.npz", "**/*.md"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -10,6 +10,7 @@ import numpy as np
 # Local application imports
 from pam.geometry.angles import local_zenith_cosine
 from pam.geometry.solar import SunPosition
+from pam import data
 from pam.radiometry.anisotropy import (
     Surface, ObservationGeometry, make_observation_geometry, topographic_zenith_angles,
     LambertianModel, Ren2021Model, load_ren2021_coefficients, select_coefficients,
@@ -24,7 +25,7 @@ from pam.radiometry.anisotropy import (
 @pytest.fixture(scope="module")
 def coefficients():
     """Ren et al. (2021) Table 4 from the repository."""
-    return load_ren2021_coefficients("data/anisotropy/ren2021_coefficients.csv")
+    return load_ren2021_coefficients(data.path("anisotropy", "ren2021_coefficients.csv"))
 
 
 def flat_geometry(view_zenith, view_azimuth, sun_zenith, sun_azimuth=0.0, shape=(1,)):

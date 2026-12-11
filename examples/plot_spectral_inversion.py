@@ -11,20 +11,21 @@ This example inverts a synthetic camera observation of glacier ice at Zongo, und
 sky. It requires SBDART; the BioSNICAR emulator comes with the repository.
 
 .. note::
-   The generic emulators of ``data/inversion/emulators/`` cover wide parameter ranges. To process your own
+   The generic emulators of ``pam/data/inversion/emulators/`` cover wide parameter ranges. To process your own
    data, build an emulator suited to your site with the ``pam_emulator`` project.
 """
 
 # %%
 # Data location
 # -------------
-# Configurations and emulator come from the repository's ``data/`` folder.
+# LUT grid and emulator are generic data of ``pam`` (``pam.data``); camera
+# configurations come from the repository's ``data/`` folder.
 from pathlib import Path
 
-import pam
+import pam.data
 
 REPO_DIR = Path(pam.__file__).resolve().parents[1]
-INVERSION_DIR = REPO_DIR / "data" / "inversion"
+INVERSION_DIR = pam.data.path("inversion")
 EMULATOR_FILE = INVERSION_DIR / "emulators" / "glacier_ice_generic.npz"
 
 # %%

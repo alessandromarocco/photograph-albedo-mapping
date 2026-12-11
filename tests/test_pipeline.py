@@ -12,7 +12,8 @@ import numpy as np
 import rasterio
 
 # Local application imports
-from pam.config.settings import CameraConfig, ProcessingConfig
+from pam import data
+from pam.config.settings import ProcessingConfig
 from pam.core.raster import Raster
 from pam.geometry.solar import SunPosition
 from pam.inversion.retrieval import InversionResult
@@ -53,12 +54,22 @@ def test_processing_config_rejects_unknown_options(tmp_path):
         ProcessingConfig.from_yaml(write_config(tmp_path, irradiance_mode="mean"))
 
 
-def test_camera_rsr_file_relative_to_config():
-    """Repository camera configurations find their RSR files from any working directory."""
-    config = CameraConfig.from_yaml("data/camsettings_vis.yaml")
+@pytest.mark.parametrize("surface, emulator", [("ice", "glacier_ice_generic.npz"),
+                                               ("snow", "snow_generic.npz")])
+def test_processing_config_generic_defaults(tmp_path, surface, emulator):
+    """Without them, the anisotropy, LUT grid and emulator are the generic data of pam."""
+    path = tmp_path / "processing.yaml"
+    path.write_text(f"dem: dem.tif\natmosphere: atm.yml\ncameras: {{vis: vis.yaml}}\n"
+                    f"surface: {surface}\n")
 
-    assert config.rsr_file.endswith("data/calibration/RSR_vis.csv")
-    assert __import__("pathlib").Path(config.rsr_file).is_absolute()
+    config = ProcessingConfig.from_yaml(path)
+
+    assert config.anisotropy_coefficients == data.path("anisotropy", "ren2021_coefficients.csv")
+    assert config.inversion == data.path("inversion", f"{surface}_lut.yaml")
+    assert config.emulator == data.path("inversion", "emulators", emulator)
+    assert all(p.exists() for p in (config.anisotropy_coefficients, config.inversion,
+                                    config.emulator))
+    assert config.inversion_bands is None
 
 
 @pytest.fixture

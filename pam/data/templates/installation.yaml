@@ -1,0 +1,22 @@
+# One camera on one site, for a period without change: make a new file when the body, the pose,
+# the exposure setting or the clock changes. Paths are relative to this file.
+camera_id: <camera name used in the processing configuration, e.g. vis>
+instrument: <instrument YAML of the body>
+# Calibration of the body at the exposure setting used on site. Optional: without it the camera
+# is only georeferenced. Photographs of another body or setting are refused.
+calibration: <calibration YAML>
+
+# Camera clock offset from UTC (hours), e.g. 2.0 for a clock on French summer time
+utc_offset: <hours>
+focallength: <focal length (m), e.g. 0.024>
+
+# Pose in the coordinate system of the DEM (pam.geometry.pose.fit_camera_pose from ground
+# control points; save_pose writes these three values)
+pose:
+  obscoords: [<x>, <y>, <z>]   # Camera position
+  tgtcoords: [<x>, <y>, <z>]   # Point at the image centre
+  roll: <roll (degrees)>
+
+# Transmittance (0 to 1) of the glass in front of the camera, per band or one value for all;
+# 1.0 without glass. Required with a calibration (made without glass).
+glass_transmittance: <transmittance>
