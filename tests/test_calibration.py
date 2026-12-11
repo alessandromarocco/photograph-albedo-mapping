@@ -122,10 +122,20 @@ def test_square_grid_matching_wavelength_count(rsr):
 # ==============================================================================
 
 def test_dn_to_radiance_linear_with_transmittance(band):
-    """L = (gain * DN - offset) * transmittance inside the valid DN range."""
+    """L = (gain * DN - offset) / transmittance inside the valid DN range."""
     radiance = dn_to_radiance(np.array([30000, 50000]), band)
 
-    np.testing.assert_allclose(radiance, [(300 - 100) * 0.9, (500 - 100) * 0.9])
+    np.testing.assert_allclose(radiance, [(300 - 100) / 0.9, (500 - 100) / 0.9])
+
+
+def test_dn_to_radiance_recovers_surface_radiance_behind_glass(band):
+    """A surface seen through the glass gives the same radiance as without glass."""
+    surface = 300.0
+    dn_behind_glass = (surface * band.transmitivity + band.offset) / band.gain
+
+    radiance = dn_to_radiance(np.array([dn_behind_glass]), band)
+
+    np.testing.assert_allclose(radiance, [surface])
 
 
 def test_dn_to_radiance_masks_invalid_range(band):

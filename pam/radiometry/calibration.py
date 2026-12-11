@@ -75,11 +75,14 @@ def dn_to_radiance(dn, band):
     """
     Converts digital numbers into surface radiance (report Eq. 4.5).
 
-    L = (gain * DN - offset) * transmittance
+    L = (gain * DN - offset) / transmittance
 
     The calibration is linear and only valid within the DN range of the calibration:
-    pixels outside ]min_val, max_val[ are set to NaN. The result is corrected for the
-    transmittance of the protective glass of the camera box.
+    pixels outside ]min_val, max_val[ are set to NaN.
+
+    The Spectralon panels are photographed without glass, so gain * DN - offset is the radiance
+    reaching the lens. On site, the protective glass of the camera box has attenuated it
+    (L_lens = transmittance * L_surface): dividing gives the radiance of the surface.
 
     Args:
         dn (numpy.ndarray): Digital numbers of one channel.
@@ -95,7 +98,7 @@ def dn_to_radiance(dn, band):
     valid = (dn > band.min_val) & (dn < band.max_val)
     radiance[~valid] = np.nan
 
-    return radiance * band.transmitivity
+    return radiance / band.transmitivity
 
 
 def lambertian_albedo(radiance, e_band):

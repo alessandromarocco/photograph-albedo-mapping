@@ -13,7 +13,7 @@ Uses only the camera configurations and RSR files of the repository's ``data/`` 
 # Camera configurations
 # ---------------------
 # Each band of a camera configuration holds its central wavelength, valid DN range,
-# calibration gain and offset, and the transmittance of the protective glass.
+# calibration gain and offset, and the transmittance of the protective glass on site.
 from pathlib import Path
 
 import pam

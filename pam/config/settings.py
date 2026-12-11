@@ -26,6 +26,10 @@ class BandConfig:
     filter: on the modified NIR camera, the Bayer blue pixel is the longest-wavelength
     channel (nir_red) and the Bayer red pixel the shortest (nir_blue). The calibration
     (min_val, max_val, gain, offset) applies to the digital numbers of that pixel.
+
+    `transmitivity` is the transmittance (0 to 1) of the protective glass in front of the camera
+    on site, 1.0 without glass. It depends on the installation, not on the calibration, which
+    is made without glass.
     """
     wavelength: float
     min_val: int
