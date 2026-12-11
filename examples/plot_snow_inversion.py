@@ -19,19 +19,15 @@ atmosphere of the Zongo example dataset; the BioSNICAR emulators come with ``pam
 # Emulators, parameter grids and camera channels
 # ----------------------------------------------
 # LUT grids and emulators are generic data of ``pam`` (``pam.data``).
-# The Zongo example dataset is the folder given by the ``PAM_ZONGO_DATA`` environment
-# variable (by default ``pam_workspace/dataset`` next to the repository).
-import os
-from pathlib import Path
-
+# Camera and site files come from the Zongo example dataset, found by
+# ``pam.datasets.zongo()``: set the ``PAM_ZONGO_DATA`` environment variable to its folder.
 import pam.data
+import pam.datasets
 from pam.config.settings import CameraConfig, InversionConfig
 from pam.inversion.forward import BioSNICAREmulator
 from pam.radiometry.calibration import load_rsr
 
-REPO_DIR = Path(pam.__file__).resolve().parents[1]
-DATA_DIR = Path(os.environ.get("PAM_ZONGO_DATA", REPO_DIR.parent / "pam_workspace" / "dataset"))
-SITE_DIR = DATA_DIR / "sites" / "zongo"
+SITE_DIR = pam.datasets.zongo() / "sites" / "zongo"
 INVERSION_DIR = pam.data.path("inversion")
 
 configs, models = {}, {}

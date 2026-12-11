@@ -9,5 +9,5 @@ figures and offers them as downloadable notebooks.
 
 Generic data (anisotropy coefficients, LUT grids, BioSNICAR emulators) come with ``pam``
 (``pam.data``). Camera and site data come from the Zongo example dataset, outside the
-repository: the folder given by the ``PAM_ZONGO_DATA`` environment variable (by default a
-``pam_workspace/dataset`` folder next to the repository).
+repository: ``pam.datasets.zongo()`` finds it in the folder given by the ``PAM_ZONGO_DATA``
+environment variable. The examples using it say so in their header.

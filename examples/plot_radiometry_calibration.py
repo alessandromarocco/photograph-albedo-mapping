@@ -12,21 +12,16 @@ Requires the camera files of the Zongo example dataset.
 # %%
 # Camera configurations
 # ---------------------
-# The Zongo example dataset is the folder given by the ``PAM_ZONGO_DATA`` environment
-# variable (by default ``pam_workspace/dataset`` next to the repository).
+# Camera and site files come from the Zongo example dataset, found by
+# ``pam.datasets.zongo()``: set the ``PAM_ZONGO_DATA`` environment variable to its folder.
 # Each band of a camera configuration holds its central wavelength (camera body), valid DN
 # range, calibration gain and offset (calibration of the body at the exposure setting used),
 # and the transmittance of the protective glass on site (installation).
-import os
-from pathlib import Path
-
-import pam
+import pam.datasets
 from pam.config.settings import CameraConfig
 from pam.radiometry.calibration import load_rsr
 
-REPO_DIR = Path(pam.__file__).resolve().parents[1]
-DATA_DIR = Path(os.environ.get("PAM_ZONGO_DATA", REPO_DIR.parent / "pam_workspace" / "dataset"))
-SITE_DIR = DATA_DIR / "sites" / "zongo"
+SITE_DIR = pam.datasets.zongo() / "sites" / "zongo"
 
 config_vis = CameraConfig.from_yaml(SITE_DIR / "installations" / "vis_2023.yaml")
 config_nir = CameraConfig.from_yaml(SITE_DIR / "installations" / "nir_2023.yaml")

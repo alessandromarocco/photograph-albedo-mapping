@@ -20,16 +20,12 @@ BioSNICAR emulator comes with ``pam``.
 # Data location
 # -------------
 # LUT grid and emulator are generic data of ``pam`` (``pam.data``).
-# The Zongo example dataset is the folder given by the ``PAM_ZONGO_DATA`` environment
-# variable (by default ``pam_workspace/dataset`` next to the repository).
-import os
-from pathlib import Path
-
+# Camera and site files come from the Zongo example dataset, found by
+# ``pam.datasets.zongo()``: set the ``PAM_ZONGO_DATA`` environment variable to its folder.
 import pam.data
+import pam.datasets
 
-REPO_DIR = Path(pam.__file__).resolve().parents[1]
-DATA_DIR = Path(os.environ.get("PAM_ZONGO_DATA", REPO_DIR.parent / "pam_workspace" / "dataset"))
-SITE_DIR = DATA_DIR / "sites" / "zongo"
+SITE_DIR = pam.datasets.zongo() / "sites" / "zongo"
 INVERSION_DIR = pam.data.path("inversion")
 EMULATOR_FILE = INVERSION_DIR / "emulators" / "glacier_ice_generic.npz"
 

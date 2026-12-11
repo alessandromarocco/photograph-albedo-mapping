@@ -11,16 +11,11 @@ Requires the Zongo example dataset (DEM, camera installations and the two exampl
 # %%
 # Data location
 # -------------
-# The Zongo example dataset is the folder given by the ``PAM_ZONGO_DATA`` environment
-# variable (by default ``pam_workspace/dataset`` next to the repository).
-import os
-from pathlib import Path
+# Camera and site files come from the Zongo example dataset, found by
+# ``pam.datasets.zongo()``: set the ``PAM_ZONGO_DATA`` environment variable to its folder.
+import pam.datasets
 
-import pam
-
-REPO_DIR = Path(pam.__file__).resolve().parents[1]
-DATA_DIR = Path(os.environ.get("PAM_ZONGO_DATA", REPO_DIR.parent / "pam_workspace" / "dataset"))
-SITE_DIR = DATA_DIR / "sites" / "zongo"
+SITE_DIR = pam.datasets.zongo() / "sites" / "zongo"
 
 DEM_FILE = SITE_DIR / "dem.tif"
 VIS_RAW_FILE = SITE_DIR / "photos" / "vis" / "IMG_1923.CR2"
