@@ -124,14 +124,6 @@ Please also cite the methods and models PAM builds on (below), in particular SBD
 - Ricchiazzi, P., Yang, S., Gautier, C., & Sowle, D. (1998). SBDART: a research and teaching software tool for plane-parallel radiative transfer in the Earth's atmosphere. *Bulletin of the American Meteorological Society*, 79, 2101–2114. https://doi.org/10.1175/1520-0477(1998)079%3C2101:SARATS%3E2.0.CO;2
 - Whicker, C. A., et al. (2022). SNICAR-ADv4: a physically based radiative transfer model to represent the spectral albedo of glacier ice. *The Cryosphere*, 16, 1197–1220. https://doi.org/10.5194/tc-16-1197-2022
 
-## Licence
-
-PAM is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version (GPL-3.0-or-later). See [`LICENSE`](LICENSE).
-
-PAM is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-
-The generic emulators in `pam/data/inversion/emulators/` are derived from BioSNICAR (MIT License, Copyright (c) 2025 Joseph Cook): see their README.
-
 ## Authors and acknowledgements
 
 Alessandro Marocco, Institut des Géosciences de l'Environnement (IGE), Grenoble.
@@ -139,3 +131,11 @@ Alessandro Marocco, Institut des Géosciences de l'Environnement (IGE), Grenoble
 Supervised by Fanny Brun and Marion Réveillet (IGE), in the Climate, Cryosphere, Hydrosphere (C2H) team of the IGE: first during a Master's internship (École normale supérieure – PSL, 2026), then during a PhD.
 
 PAM was developed with the help of an AI coding assistant (Claude, Anthropic). The author reviewed the code and is responsible for it.
+
+## Licence
+
+PAM is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version (GPL-3.0-or-later). See [`LICENSE`](LICENSE).
+
+PAM is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+The generic emulators in `pam/data/inversion/emulators/` are derived from BioSNICAR (MIT License, Copyright (c) 2025 Joseph Cook): see their README.
