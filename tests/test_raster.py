@@ -14,7 +14,7 @@ import pytest
 import numpy as np
 
 # Local application imports
-from pam.core.raster import Raster, DEM, ProjectedChannel, ProjectedStack
+from pam.core.raster import Raster, DEM, ProjectedChannel, ProjectedStack, polygon_mask
 
 
 # ==============================================================================
@@ -68,6 +68,36 @@ def test_raster_new_from_known(sample_spatial_meta):
     assert raster2.xmin == raster1.xmin
     assert raster2.crs == raster1.crs
     assert np.array_equal(raster2.data, new_data)
+
+def test_polygon_mask_selects_cell_centres_inside(sample_spatial_meta, tmp_path):
+    """A polygon read from a file marks the cells whose centre it contains, row 0 north."""
+    import geopandas as gpd
+    from shapely.geometry import box
+
+    meta = sample_spatial_meta
+    raster = Raster(np.zeros((10, 10)), meta["cols"], meta["rows"], meta["xmin"], meta["ymin"], meta["dl"], meta["crs"])
+    # South-west corner block: columns 0-2, the 3 southernmost rows (7-9)
+    outline = gpd.GeoDataFrame(geometry=[box(500000.0, 800000.0, 500030.0, 800030.0)], crs=meta["crs"])
+    outline.to_file(tmp_path / "outline.gpkg", driver="GPKG")
+
+    mask = polygon_mask(raster, tmp_path / "outline.gpkg")
+
+    expected = np.zeros((10, 10), dtype=bool)
+    expected[7:, :3] = True
+    assert np.array_equal(mask, expected)
+
+
+def test_polygon_mask_reprojects_the_polygons(sample_spatial_meta):
+    """Polygons in another CRS are reprojected to the raster CRS."""
+    import geopandas as gpd
+    from shapely.geometry import box
+
+    meta = sample_spatial_meta
+    raster = Raster(np.zeros((10, 10)), meta["cols"], meta["rows"], meta["xmin"], meta["ymin"], meta["dl"], meta["crs"])
+    outline = gpd.GeoDataFrame(geometry=[box(500000.0, 800000.0, 500030.0, 800030.0)], crs=meta["crs"])
+
+    assert np.array_equal(polygon_mask(raster, outline.to_crs("EPSG:4326")), polygon_mask(raster, outline))
+
 
 def test_raster_save_and_load_lifecycle(sample_spatial_meta, tmp_path):
     """Integration test checking physical GeoTIFF writing and reading via Rasterio."""

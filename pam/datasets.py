@@ -48,7 +48,7 @@ class DatasetSpec:
 
 ZONGO = DatasetSpec(
     name="pam-zongo-example",
-    version="0.1.0",
+    version="0.2.0",
     env_var="PAM_ZONGO_DATA",
     description="Zongo example dataset (two cameras, DEM and two example photographs)",
 )

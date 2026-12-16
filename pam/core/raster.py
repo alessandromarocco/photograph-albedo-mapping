@@ -61,6 +61,7 @@ class Raster:
         """
         return Raster(data, self.cols, self.rows, self.xmin, self.ymin, self.dl, self.crs)
 
+
     def save_tiff(self, filename):
         """
         Save the data in a GeoTIFF format.
@@ -81,6 +82,35 @@ class Raster:
         ) as dest:
             dest.write(self.data, 1)
 
+
+
+def polygon_mask(raster, polygons):
+    """
+    Cells of a raster grid inside polygons (e.g. a glacier outline).
+
+    A cell belongs to the mask when its centre lies inside a polygon.
+
+    Args:
+        raster (Raster): Raster giving the grid (e.g. the DEM).
+        polygons (str, Path or geopandas.GeoDataFrame): Vector file readable by geopandas
+            (GeoPackage, shapefile...) or polygons already loaded. They are reprojected to
+            the raster CRS when their CRS is known.
+
+    Returns:
+        numpy.ndarray: Boolean map (rows, cols), True inside the polygons.
+    """
+    import geopandas as gpd
+    from rasterio.features import geometry_mask
+
+    if not isinstance(polygons, gpd.GeoDataFrame):
+        polygons = gpd.read_file(polygons)
+    if polygons.crs is not None and raster.crs is not None:
+        polygons = polygons.to_crs(raster.crs)
+
+    north = raster.ymin + raster.rows * raster.dl
+    return geometry_mask(polygons.geometry, out_shape=(raster.rows, raster.cols),
+                         transform=from_origin(raster.xmin, north, raster.dl, raster.dl),
+                         invert=True)
 
 
 class DEM(Raster):
