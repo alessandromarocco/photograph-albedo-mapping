@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=64"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,6 +7,8 @@ name = "pam"
 version = "0.2.0"
 description = "Photograph Albedo Mapping: spectral and broadband glacier albedo from terrestrial photographs"
 readme = "README.md"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
 authors = [{ name = "Alessandro Marocco" }]
 # GDAL (`osgeo`) and AtmosRT (`atmosrt`, SBDART wrapper) are also required but are not
