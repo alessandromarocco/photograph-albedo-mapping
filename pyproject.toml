@@ -31,7 +31,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-inversion = ["biosnicar"]
+# BioSNICAR emulators are read with numpy (pam.inversion.forward): biosnicar is not required
 dev = ["pytest"]
 
 [project.urls]

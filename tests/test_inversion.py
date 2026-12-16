@@ -2,8 +2,11 @@
 Unit tests for pam.inversion (forward model wrapper, band integration, LUT).
 
 The BioSNICAR emulator is replaced by a fake emulator with an analytic spectrum, so the
-tests run without the biosnicar package.
+tests run without the biosnicar package (except the check of the emulator file reader
+against it).
 """
+
+import json
 
 import pytest
 import numpy as np
@@ -13,7 +16,7 @@ from scipy.interpolate import interp1d
 from pam import data
 from pam.config.settings import InversionConfig
 from pam.inversion.bands import band_albedo, effective_wavelengths, resample_irradiance
-from pam.inversion.forward import BIOSNICAR_WAVELENGTHS, BioSNICAREmulator
+from pam.inversion.forward import BIOSNICAR_WAVELENGTHS, BioSNICAREmulator, EmulatorNetwork
 from pam.inversion.lut import (
     SpectralLUT, build_lut, load_legacy_lut, load_lut, parameter_grid, save_lut, select_rows
 )
@@ -107,6 +110,78 @@ def test_emulator_warns_outside_training_bounds(model):
     """The emulator clamps silently; the wrapper must warn (e.g. Zongo SZA below 20°)."""
     with pytest.warns(UserWarning, match="'solzen' outside the emulator training bounds"):
         model.spectra({'a': 0.5, 'b': 0.1, 'solzen': np.array([10.0, 30.0])})
+
+
+def write_emulator_file(path, **overrides):
+    """Tiny emulator file in the BioSNICAR format: 2 inputs, 1 hidden layer of 3, 2 PCA."""
+    rng = np.random.default_rng(0)
+    arrays = {
+        'weights_0': rng.normal(size=(2, 3)), 'biases_0': rng.normal(size=3),
+        'weights_1': rng.normal(size=(3, 2)), 'biases_1': rng.normal(size=2),
+        'pca_components': rng.normal(scale=0.1, size=(2, 480)),
+        'pca_mean': np.full(480, 0.5),
+        'input_min': np.array([100.0, 20.0]), 'input_max': np.array([1000.0, 80.0]),
+        'flx_slr': np.ones(480),
+        'metadata': np.array(json.dumps({
+            'param_names': ['rds', 'solzen'],
+            'bounds': {'rds': [100.0, 1000.0], 'solzen': [20.0, 80.0]},
+            'fixed_overrides': {'direct': 1}})),
+    }
+    arrays.update(overrides)
+    np.savez(path, **arrays)
+    return arrays
+
+
+def test_emulator_file_is_read_without_biosnicar(tmp_path):
+    """Scaling, clip, ReLU network, PCA reconstruction, clip, as BioSNICAR predicts."""
+    arrays = write_emulator_file(tmp_path / 'emu.npz')
+    network = EmulatorNetwork.from_npz(tmp_path / 'emu.npz')
+
+    points = np.array([[550.0, 50.0], [50.0, 90.0]])   # second row outside the bounds
+    x = np.clip((points - [100.0, 20.0]) / np.array([900.0, 60.0]), 0, 1)
+    hidden = np.maximum(x @ arrays['weights_0'] + arrays['biases_0'], 0)
+    coefficients = hidden @ arrays['weights_1'] + arrays['biases_1']
+    expected = np.clip(coefficients @ arrays['pca_components'] + 0.5, 0, 1)
+
+    np.testing.assert_allclose(network.predict_batch(points), expected, rtol=1e-12)
+    assert network.param_names == ['rds', 'solzen']
+    assert network.bounds == {'rds': (100.0, 1000.0), 'solzen': (20.0, 80.0)}
+
+    model = BioSNICAREmulator.from_file(tmp_path / 'emu.npz', fixed_params={'direct': 1})
+    assert model.built_in_params == {'direct': 1}
+    assert model.parameter_names == ['rds', 'solzen']
+    with pytest.raises(ValueError, match="direct=0 vs 1"):
+        BioSNICAREmulator.from_file(tmp_path / 'emu.npz', fixed_params={'direct': 0})
+
+
+def test_emulator_file_with_missing_arrays_is_refused(tmp_path):
+    arrays = write_emulator_file(tmp_path / 'emu.npz')
+    del arrays['pca_mean']
+    np.savez(tmp_path / 'broken.npz', **arrays)
+    with pytest.raises(ValueError, match="pca_mean"):
+        EmulatorNetwork.from_npz(tmp_path / 'broken.npz')
+
+
+@pytest.mark.parametrize('emulator', ['glacier_ice_generic.npz', 'snow_generic.npz'])
+def test_emulator_file_reader_matches_biosnicar(emulator):
+    """Guards the copy of BioSNICAR's reader: run where biosnicar is installed (pam env).
+
+    A failure means BioSNICAR changed its emulator file or its prediction: update
+    `EmulatorNetwork` (and rebuild or check the emulators).
+    """
+    biosnicar_emulator = pytest.importorskip('biosnicar.emulator')
+    path = data.path('inversion', 'emulators', emulator)
+    reference = biosnicar_emulator.Emulator.load(str(path))
+    network = EmulatorNetwork.from_npz(path)
+
+    assert network.param_names == reference.param_names
+    assert network.bounds == reference.bounds
+    np.testing.assert_array_equal(network.flx_slr, reference.flx_slr)
+    low = np.array([low for low, _ in reference.bounds.values()])
+    high = np.array([high for _, high in reference.bounds.values()])
+    points = np.random.default_rng(1).uniform(low - 0.1 * (high - low), high + 0.1 * (high - low),
+                                              size=(2000, low.size))
+    np.testing.assert_array_equal(network.predict_batch(points), reference.predict_batch(points))
 
 
 # ==============================================================================

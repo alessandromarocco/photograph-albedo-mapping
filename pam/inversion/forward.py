@@ -6,10 +6,16 @@ parameters (report §4.7). The model is interchangeable: any object implementing
 `SpectralAlbedoModel` interface can be used to build look-up tables. The current model
 is a BioSNICAR emulator (a neural network trained on the BioSNICAR radiative transfer
 model), which predicts thousands of spectra per second.
+
+Emulators are read and evaluated here, in pure numpy: the biosnicar package is needed only
+to build them (project `pam_emulator`), not to use them.
 """
 
 # Standard library imports
+import json
 import warnings
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Protocol
 
 # Third-party library imports
@@ -38,6 +44,102 @@ class SpectralAlbedoModel(Protocol):
         ...
 
 
+@dataclass
+class EmulatorNetwork:
+    """
+    BioSNICAR emulator read from its .npz file, evaluated without the biosnicar package.
+
+    The file is the one written by `biosnicar.emulator.Emulator.save` (biosnicar-py commit
+    `fe74eeef`): arrays `weights_<i>`, `biases_<i>` (one pair per layer), `pca_components`
+    (n_pca, n_wavelengths), `pca_mean`, `input_min`, `input_max`, `flx_slr`, and a JSON
+    string `metadata` (`param_names`, `bounds`, `fixed_overrides`...). The prediction
+    repeats `Emulator.predict_batch` operation by operation (identical results, checked by
+    `tests/test_inversion.py` when biosnicar is installed): inputs scaled to [0, 1] with
+    the training bounds and clipped, ReLU network (linear last layer) giving PCA
+    coefficients, spectrum reconstructed from the PCA and clipped to [0, 1]. If BioSNICAR
+    changes its file format or its prediction, this class must follow.
+
+    Attributes:
+        weights (list of numpy.ndarray): Layer weights, (n_in, n_out) each.
+        biases (list of numpy.ndarray): Layer biases, (n_out,) each.
+        pca_components (numpy.ndarray): PCA basis, (n_pca, n_wavelengths).
+        pca_mean (numpy.ndarray): Mean spectrum of the training set, (n_wavelengths,).
+        input_min, input_max (numpy.ndarray): Training bounds of the inputs, (n_params,).
+        flx_slr (numpy.ndarray): Solar flux of the first training spectrum (BioSNICAR
+            `outputs.flx_slr`), kept for reference; pam weights the broadband albedo with
+            the SBDART irradiance instead (`pam.inversion.broadband`).
+        metadata (dict): Build metadata.
+    """
+
+    weights: list
+    biases: list
+    pca_components: np.ndarray
+    pca_mean: np.ndarray
+    input_min: np.ndarray
+    input_max: np.ndarray
+    flx_slr: np.ndarray
+    metadata: dict = field(default_factory=dict)
+
+    @classmethod
+    def from_npz(cls, npz_file):
+        """Reads an emulator .npz file (no pickled objects)."""
+        with np.load(Path(npz_file), allow_pickle=False) as data:
+            keys = set(data.files)
+            required = {"pca_components", "pca_mean", "input_min", "input_max", "flx_slr",
+                        "metadata", "weights_0", "biases_0"}
+            if not required <= keys:
+                raise ValueError(f"{npz_file} is not a BioSNICAR emulator file: missing "
+                                 f"{sorted(required - keys)}")
+            n_layers = 0
+            while f"weights_{n_layers}" in keys:
+                n_layers += 1
+            network = cls(
+                weights=[data[f"weights_{i}"] for i in range(n_layers)],
+                biases=[data[f"biases_{i}"] for i in range(n_layers)],
+                pca_components=data["pca_components"], pca_mean=data["pca_mean"],
+                input_min=data["input_min"], input_max=data["input_max"],
+                flx_slr=data["flx_slr"], metadata=json.loads(str(data["metadata"])))
+        if len(network.param_names) != network.input_min.size:
+            raise ValueError(f"{npz_file}: {len(network.param_names)} parameter names for "
+                             f"{network.input_min.size} inputs")
+        return network
+
+    @property
+    def param_names(self):
+        """Input parameters, in the order of the network inputs."""
+        return list(self.metadata["param_names"])
+
+    @property
+    def bounds(self):
+        """Training bounds of the inputs, {name: (min, max)}."""
+        return {name: tuple(self.metadata["bounds"][name]) for name in self.param_names}
+
+    @property
+    def built_in_params(self):
+        """Parameters held constant when the emulator was trained (`fixed_overrides`)."""
+        return dict(self.metadata.get("fixed_overrides", {}))
+
+    def predict_batch(self, points):
+        """
+        Spectral albedo for N parameter sets.
+
+        Args:
+            points (numpy.ndarray): (N, n_params), columns in the `param_names` order.
+                Values outside the training bounds are clamped to them, silently.
+
+        Returns:
+            numpy.ndarray: Spectral albedo in [0, 1], shape (N, n_wavelengths).
+        """
+        x = np.atleast_2d(points)
+        x = (x - self.input_min) / (self.input_max - self.input_min + 1e-30)
+        x = np.clip(x, 0.0, 1.0)
+        for i, (weights, biases) in enumerate(zip(self.weights, self.biases)):
+            x = x @ weights + biases
+            if i < len(self.weights) - 1:
+                x = np.maximum(x, 0)
+        return np.clip(x @ self.pca_components + self.pca_mean, 0.0, 1.0)
+
+
 class BioSNICAREmulator:
     """
     Spectral albedo from a BioSNICAR emulator.
@@ -49,8 +151,11 @@ class BioSNICAREmulator:
     different value is refused, since the emulator cannot represent it. The same
     configuration thus works with emulators that take a parameter as input or have it built in.
 
+    The emulator is an `EmulatorNetwork` (read from a .npz file) or any object with the same
+    `param_names`, `bounds` and `predict_batch`, such as a `biosnicar.emulator.Emulator`.
+
     Attributes:
-        emulator (biosnicar.emulator.Emulator): The loaded emulator.
+        emulator (EmulatorNetwork): The loaded emulator.
         fixed_params (dict): Parameters held constant, as given (inputs and built-in).
         built_in_params (dict): Parameters fixed when the emulator was trained.
     """
@@ -60,7 +165,8 @@ class BioSNICAREmulator:
     def __init__(self, emulator, fixed_params=None):
         self.emulator = emulator
         self.fixed_params = dict(fixed_params or {})
-        self.built_in_params = dict(getattr(emulator, "_metadata", {}).get("fixed_overrides", {}))
+        metadata = getattr(emulator, "metadata", None) or getattr(emulator, "_metadata", {})
+        self.built_in_params = dict(metadata.get("fixed_overrides", {}))
 
         inputs = set(emulator.param_names)
         unknown = set(self.fixed_params) - inputs - set(self.built_in_params)
@@ -85,9 +191,8 @@ class BioSNICAREmulator:
 
     @classmethod
     def from_file(cls, npz_file, fixed_params=None):
-        """Loads a BioSNICAR emulator saved as .npz (requires the biosnicar package)."""
-        from biosnicar.emulator import Emulator
-        return cls(Emulator.load(str(npz_file)), fixed_params)
+        """Loads a BioSNICAR emulator saved as .npz (see `EmulatorNetwork`)."""
+        return cls(EmulatorNetwork.from_npz(npz_file), fixed_params)
 
     @property
     def parameter_names(self):
