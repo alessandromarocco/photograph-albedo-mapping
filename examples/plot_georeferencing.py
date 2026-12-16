@@ -40,7 +40,7 @@ plot_dem(dem, contour=True)
 # Viewsheds
 # ---------
 # Only the DEM cells visible from the camera are projected. The viewshed is computed with
-# GDAL from the camera position (it is written next to the DEM file).
+# GDAL from the camera position.
 from pam.core.camera import Camera
 from pam.geometry.viewshed import compute_viewshed
 from pam.visualization.terrain import plot_viewshed
