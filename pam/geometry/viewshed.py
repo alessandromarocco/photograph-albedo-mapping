@@ -36,7 +36,7 @@ def compute_viewshed(dem, cam, height=None):
         px = int(px + 0.5)
 
         # Read pixel data
-        obs_dem_z = float(src_ds.ReadAsArray(px, py, 1, 1))
+        obs_dem_z = float(src_ds.ReadAsArray(px, py, 1, 1)[0, 0])
 
         height = max(cam.coords[2] - obs_dem_z, 2)
     
