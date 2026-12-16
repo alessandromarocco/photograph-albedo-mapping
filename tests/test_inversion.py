@@ -319,7 +319,7 @@ def test_inversion_config_of_repository():
 
     assert config.fixed_params['direct'] == 1
     assert 'solzen' not in config.grid
-    assert len(parameter_grid(config.grid)['rds']) == 30 * 5 * 15 * 10
+    assert len(parameter_grid(config.grid)['rds']) == 50 * 14 * 26 * 41
 
 
 def test_select_rows_closest_value():
