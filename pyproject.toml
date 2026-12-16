@@ -11,8 +11,8 @@ license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
 authors = [{ name = "Alessandro Marocco" }]
-# GDAL (`osgeo`) and AtmosRT (`atmosrt`, SBDART wrapper) are also required but are not
-# reliably pip-installable: install them in the conda environment beforehand.
+# GDAL (`osgeo`) and AtmosRT (`atmosrt`, SBDART wrapper) are also required: GDAL is installed
+# with conda; AtmosRT from PyPI, where it is compiled for Linux x86_64 only (Python 3.10-3.13).
 dependencies = [
     "numpy",
     "scipy",

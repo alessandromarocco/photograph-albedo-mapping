@@ -12,6 +12,7 @@ Irradiance cubes have shape (rows, cols, wavelengths); wavelengths are in µm.
 # Standard library imports
 import contextlib
 import io
+import tempfile
 from typing import Protocol
 
 # Third-party library imports
@@ -74,8 +75,21 @@ class SBDARTModel:
         if pressure is None:
             pressure = standard_pressure(elevation)
 
+        # AtmosRT runs SBDART in a working folder created in `target` (default: the current
+        # directory, which may be read-only or shared): use a private temporary folder
+        with tempfile.TemporaryDirectory(prefix="pam_sbdart_") as work_dir:
+            spec = self._run(work_dir, pressure, time_utc, lat, lon)
+
+        wavelengths = spec.index.to_numpy(dtype=float)
+        e_dir = spec['direct'].to_numpy(dtype=float)
+        e_dif = (spec['global'] - spec['direct']).to_numpy(dtype=float)
+        return wavelengths, e_dir, e_dif
+
+    def _run(self, work_dir, pressure, time_utc, lat, lon):
+        """Runs SBDART in work_dir; returns the AtmosRT spectrum (DataFrame)."""
         model = atmosrt.SBdart(
             atmosrt.settings.pollution[self.config.pollution],
+            target=work_dir,
             pressure=pressure,
             temperature=self.config.temperature,
             relative_humidity=self.config.relative_humidity,
@@ -91,12 +105,7 @@ class SBDARTModel:
         )
         # AtmosRT prints its whole configuration at each run: silence it
         with contextlib.redirect_stdout(io.StringIO()):
-            spec = model.spectrum()
-
-        wavelengths = spec.index.to_numpy(dtype=float)
-        e_dir = spec['direct'].to_numpy(dtype=float)
-        e_dif = (spec['global'] - spec['direct']).to_numpy(dtype=float)
-        return wavelengths, e_dir, e_dif
+            return model.spectrum()
 
 
 def compute_flat_irradiance(dem, time_utc, model, step_size=500):

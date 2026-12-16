@@ -2,9 +2,10 @@
 Unit tests for pam.radiometry.atmosphere and pam.geometry.solar.
 
 The radiative transfer model is replaced by a fake model implementing the
-IrradianceModel interface, so the tests run without SBDART.
+IrradianceModel interface, so the tests run without SBDART (except one short real run).
 """
 
+import os
 from datetime import datetime, timezone
 
 import pytest
@@ -112,8 +113,10 @@ def sbdart_inputs(monkeypatch):
     class FakeSBdart:
         def __init__(self, *args, **kwargs):
             inputs.append(kwargs)
+            self.target = kwargs.get('target', '.')
 
         def spectrum(self):
+            assert os.path.isdir(self.target)
             return pd.DataFrame({'direct': [1.0] * 3, 'global': [1.5] * 3}, index=WL)
 
     monkeypatch.setattr(atmosphere.atmosrt, 'SBdart', FakeSBdart)
@@ -142,6 +145,34 @@ def test_sbdart_elevation_enters_through_pressure_only(sbdart_inputs):
     pressures = [kw['pressure'] for kw in sbdart_inputs]
     assert pressures[0] > pressures[1] > pressures[2]
     assert pressures[1] == pytest.approx(533.0, abs=0.5)
+
+
+def test_sbdart_runs_in_a_temporary_folder(sbdart_inputs, tmp_path, monkeypatch):
+    """AtmosRT works in `target`: never the current directory, removed after the run."""
+    monkeypatch.chdir(tmp_path)
+    SBDARTModel(atm_config()).spectrum(5100.0, TIME, -16.27, -68.14)
+
+    target = sbdart_inputs[0]['target']
+    assert target not in ('.', str(tmp_path))
+    assert not os.path.exists(target)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_sbdart_runs_from_a_read_only_directory(tmp_path, monkeypatch):
+    """Real SBDART run (~0.3 s) with a read-only current directory (e.g. a shared dataset)."""
+    tmp_path.chmod(0o555)
+    if os.access(tmp_path, os.W_OK):
+        pytest.skip("permissions are not enforced (root)")
+    monkeypatch.chdir(tmp_path)
+    try:
+        wavelengths, e_dir, e_dif = SBDARTModel(atm_config()).spectrum(
+            5100.0, TIME, -16.27, -68.14)
+    finally:
+        tmp_path.chmod(0o755)
+
+    assert wavelengths.size > 100
+    assert np.all(np.isfinite(e_dir)) and e_dir.max() > 0
+    assert np.all(e_dif >= 0)
 
 
 def test_sbdart_given_pressure_used_as_is(sbdart_inputs):
