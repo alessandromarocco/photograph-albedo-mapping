@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "pam"
+name = "photograph-albedo-mapping"
 version = "0.2.0"
 description = "Photograph Albedo Mapping: spectral and broadband glacier albedo from terrestrial photographs"
 readme = "README.md"
@@ -35,7 +35,7 @@ dependencies = [
 dev = ["pytest"]
 
 [project.urls]
-Repository = "https://github.com/alessandromarocco/IGE-PhotographAlbedoMapping"
+Repository = "https://github.com/alessandromarocco/photograph-albedo-mapping"
 
 [tool.setuptools.packages.find]
 include = ["pam*"]
