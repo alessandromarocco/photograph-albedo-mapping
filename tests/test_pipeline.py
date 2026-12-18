@@ -26,7 +26,7 @@ def write_config(folder, **overrides):
     lines = {
         "dem": "site/dem.tif",
         "atmosphere": "../repo/atm.yml",
-        "anisotropy_coefficients": "/abs/ren.csv",
+        "anisotropy_coefficients": "ren.csv",
         "inversion": "inv.yaml",
         "emulator": "~/emu.npz",
         **overrides,
@@ -39,13 +39,17 @@ def write_config(folder, **overrides):
 
 
 def test_processing_config_paths_relative_to_file(tmp_path):
-    config = ProcessingConfig.from_yaml(write_config(tmp_path))
+    # Absolute on every system: on Windows, "/abs/ren.csv" has no drive and is not absolute
+    absolute = tmp_path / "elsewhere" / "ren.csv"
+    folder = tmp_path / "config"
+    folder.mkdir()
+    config = ProcessingConfig.from_yaml(write_config(folder, anisotropy_coefficients=absolute))
 
-    assert config.dem == tmp_path / "site" / "dem.tif"
-    assert config.atmosphere == (tmp_path / ".." / "repo" / "atm.yml").resolve()
-    assert str(config.anisotropy_coefficients) == "/abs/ren.csv"
+    assert config.dem == folder / "site" / "dem.tif"
+    assert config.atmosphere == tmp_path / "repo" / "atm.yml"
+    assert config.anisotropy_coefficients == absolute
     assert not str(config.emulator).startswith("~")
-    assert config.cameras["nir"] == tmp_path / "cams" / "nir.yaml"
+    assert config.cameras["nir"] == folder / "cams" / "nir.yaml"
     assert (config.irradiance_mode, config.surface) == ("pixel", "ice")
 
 
